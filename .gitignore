@@ -1,0 +1,41 @@
+# Entorno virtual y Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secretos
+.env
+.env.*
+*.pem
+credentials.json
+.streamlit/secrets.toml
+
+# Datos reales de la base de conocimiento (se conserva la carpeta)
+archivos/**
+!archivos/.gitkeep
+
+# Evidencias y reportes de corridas (se conserva la carpeta)
+evidencias/**
+!evidencias/.gitkeep
+
+# Temporales de Office y del sistema operativo
+~$*
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.idea/
+.vscode/
+.cursor/
+
+# Paquetes offline (específicos de SO y versión de Python)
+wheels/

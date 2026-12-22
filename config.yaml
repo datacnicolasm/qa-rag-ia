@@ -1,0 +1,74 @@
+paths:
+  input_dir: archivos
+  output_dir: evidencias
+  example_dir: ejemplo_archivos
+
+discovery:
+  extensions:
+    - .md
+    - .xlsx
+    - .xls
+    - .docx
+  ignore_globs:
+    - "~$*"
+    - ".*"
+    - Thumbs.db
+    - .DS_Store
+    - desktop.ini
+
+integrity:
+  min_extracted_chars: 1
+  density_min_file_kb: 100
+  density_min_chars_per_kb: 50
+  xlsx_formula_errors:
+    - "#REF!"
+    - "#N/A"
+    - "#VALUE!"
+    - "#DIV/0!"
+    - "#NAME?"
+    - "#NULL!"
+    - "#NUM!"
+  xlsx_max_merged_ratio: 0.15
+  xlsx_require_header_row: true
+  xlsx_empty_header_cell_ratio_warn: 0.30
+  md_allow_heading_skip: false
+
+governance:
+  required_fields:
+    - autor
+    - area
+    - fecha_actualizacion
+    - vigencia
+  freshness_max_days: 365
+  pending_markers:
+    - TBD
+    - TODO
+    - FIXME
+    - XXX
+    - En construcción
+    - PENDIENTE
+  pii_enabled: true
+  pii_mask_in_evidence: true
+  pii_severity: WARN
+  pii_exclude_email_domains:
+    - example.com
+    - ejemplo.com
+    - example.org
+  boilerplate_min_chars: 80
+  boilerplate_min_docs: 2
+
+chunking:
+  chunk_size_tokens: 500
+  chunk_overlap_tokens: 50
+  min_chunk_tokens: 50
+  token_estimator: auto
+  heuristic: chars_div_4
+  max_chunk_tokens_warn: 800
+  orphan_ratio_warn: 0.20
+  preview_chars: 160
+
+scoring:
+  fail_severities:
+    - FAIL
+  warn_severities:
+    - WARN
