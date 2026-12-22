@@ -20,7 +20,7 @@ HELP_BLOCKS = (
     },
     {
         "id": BLOCK_GOVERNANCE,
-        "titulo": "Gobierno, Metadatos, PII y Duplicados",
+        "titulo": "Gobierno, PII y Duplicados",
         "prefijos": "GOV_*",
     },
     {
@@ -179,15 +179,6 @@ GLOSSARY = (
         "aliases": ("warn", "n_warn"),
         "definicion": "Número de pruebas de ese archivo que terminaron en WARN.",
     },
-    {
-        "id": "marcadores_pendientes",
-        "nombre": "Marcadores pendientes",
-        "aliases": ("TODO", "TBD", "GOV_PENDING_MARKERS"),
-        "definicion": (
-            "Marcas de contenido incompleto encontradas en el texto, como TODO, TBD o PENDIENTE. "
-            "Indican que el documento todavía no está listo para publicarse."
-        ),
-    },
 )
 
 FAQ = (
@@ -207,15 +198,14 @@ FAQ = (
         "respuesta": (
             "La frescura usa la fecha de modificación del sistema de archivos (mtime). "
             "Al copiar o descargar un documento, esa fecha puede quedar como la de hoy, "
-            "aunque el contenido sea antiguo. Si necesita la fecha real de negocio, "
-            "incluya fecha_actualizacion en los metadatos del documento."
+            "aunque el contenido sea antiguo. La frescura se calcula solo con esa fecha de archivo."
         ),
     },
     {
         "id": "no_semantic",
         "pregunta": "¿Por qué no hay modelo semántico ni Golden Dataset en esta versión?",
         "respuesta": (
-            "Esta versión es local y determinística: revisa formato, metadatos, duplicados, "
+            "Esta versión es local y determinística: revisa formato, frescura, duplicados, "
             "PII y una simulación de chunking. No compara significado con un modelo, "
             "no calcula embeddings y no evalúa respuestas contra un conjunto de preguntas de oro. "
             "Sirve para dejar la base documental limpia antes de indexarla."
@@ -284,19 +274,9 @@ def _threshold_heading(config: dict[str, Any]) -> str:
     return "La configuración actual no permite saltar niveles, por ejemplo de H1 a H3."
 
 
-def _threshold_required_fields(config: dict[str, Any]) -> str:
-    fields = _join(config["governance"].get("required_fields"))
-    return f"Campos obligatorios actuales: {fields}."
-
-
 def _threshold_freshness(config: dict[str, Any]) -> str:
     days = config["governance"]["freshness_max_days"]
     return f"Alerta si el archivo lleva más de {days} días sin modificarse."
-
-
-def _threshold_pending(config: dict[str, Any]) -> str:
-    markers = _join(config["governance"].get("pending_markers"))
-    return f"Marcadores vigilados: {markers}."
 
 
 def _threshold_pii(config: dict[str, Any]) -> str:
@@ -520,24 +500,6 @@ CHECKS: tuple[dict[str, Any], ...] = (
         _threshold_none,
     ),
     _check(
-        "GOV_REQUIRED_METADATA",
-        "Metadatos obligatorios",
-        BLOCK_GOVERNANCE,
-        "Verifica que estén autor, área, fecha de actualización y vigencia, u otros campos configurados.",
-        "Sin metadatos, es difícil saber si un fragmento sigue vigente o de qué área proviene.",
-        "Complete los campos faltantes en el frontmatter, encabezado o propiedades del documento.",
-        _threshold_required_fields,
-    ),
-    _check(
-        "GOV_DATE_FALLBACK",
-        "Fecha tomada del archivo",
-        BLOCK_GOVERNANCE,
-        "Informa que fecha_actualizacion no estaba en el contenido y se usó la fecha de modificación del archivo.",
-        "Esa fecha puede no reflejar la vigencia real del documento.",
-        "Agregue fecha_actualizacion en los metadatos del documento.",
-        _threshold_none,
-    ),
-    _check(
         "GOV_FRESHNESS",
         "Frescura del archivo",
         BLOCK_GOVERNANCE,
@@ -545,15 +507,6 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "Un documento viejo puede contradecir procesos actuales y el RAG lo citaría igual.",
         "Revise si el contenido sigue vigente, actualícelo o archive el archivo.",
         _threshold_freshness,
-    ),
-    _check(
-        "GOV_PENDING_MARKERS",
-        "Marcadores de pendiente",
-        BLOCK_GOVERNANCE,
-        "Busca marcas de borrador como TODO, TBD, FIXME o PENDIENTE.",
-        "Indexar un borrador hace que el RAG responda con contenido incompleto.",
-        "Complete o elimine esas marcas antes de publicar el documento.",
-        _threshold_pending,
     ),
     _check(
         "GOV_PII",

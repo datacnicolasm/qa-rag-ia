@@ -342,7 +342,7 @@ def _render_integrity(findings: pd.DataFrame) -> None:
 
 
 def _render_governance(findings: pd.DataFrame, report: dict) -> None:
-    _header_with_help("Metadatos, trazabilidad y contenido", "help_gobierno", block="gobierno")
+    _header_with_help("Frescura, PII, duplicados y contenido", "help_gobierno", block="gobierno")
     block = findings[findings["bloque"] == "gobierno"] if not findings.empty else findings
     if block.empty:
         st.info("No hay hallazgos de gobierno.")

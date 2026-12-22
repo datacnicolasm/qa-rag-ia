@@ -75,12 +75,12 @@ class ReportingTests(unittest.TestCase):
             }
             findings = [
                 Finding(
-                    check_id="GOV_PENDING_MARKERS",
+                    check_id="GOV_FRESHNESS",
                     bloque="gobierno",
                     severidad="WARN",
                     archivo="doc.md",
-                    mensaje="Marcador pendiente",
-                    detalle="TODO x1",
+                    mensaje="El archivo supera el umbral de días sin modificarse.",
+                    detalle="dias=400.0; umbral=365",
                 )
             ]
             report.findings = [finding.to_dict() for finding in findings]
@@ -88,7 +88,7 @@ class ReportingTests(unittest.TestCase):
             markdown = (run_dir / "reporte.md").read_text(encoding="utf-8")
             self.assertIn("Fecha/hora de inicio", markdown)
             self.assertIn("| ID de prueba | Archivo | Estado | Hallazgo | Detalle |", markdown)
-            self.assertIn("GOV_PENDING_MARKERS", markdown)
+            self.assertIn("GOV_FRESHNESS", markdown)
             self.assertIn("## Resumen de chunking", markdown)
             self.assertIn("| Archivo | Chunks | Min | Max | Promedio | P90 | Huérfanos | Vacíos | Truncados |", markdown)
 

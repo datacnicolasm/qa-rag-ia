@@ -43,7 +43,7 @@ class ValidatorTests(unittest.TestCase):
             self.assertEqual(by_id["MD_HEADING_SKIP"].severidad, "WARN")
             self.assertEqual(by_id["MD_BROKEN_LINK"].severidad, "FAIL")
 
-    def test_pending_markers_and_pii_mask(self) -> None:
+    def test_pii_mask_without_removed_governance_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "pii.md"
             path.write_text(
@@ -53,7 +53,10 @@ class ValidatorTests(unittest.TestCase):
             document = parse_file(_candidate(path))
             gov = {finding.check_id: finding for finding in validate_governance(document, self.config)}
             pii = {finding.check_id: finding for finding in validate_pii(document, self.config)}
-            self.assertEqual(gov["GOV_PENDING_MARKERS"].severidad, "WARN")
+            self.assertNotIn("GOV_REQUIRED_METADATA", gov)
+            self.assertNotIn("GOV_PENDING_MARKERS", gov)
+            self.assertNotIn("GOV_DATE_FALLBACK", gov)
+            self.assertIn("GOV_FRESHNESS", gov)
             self.assertEqual(pii["GOV_PII_EMAIL"].severidad, "WARN")
             self.assertNotIn("ana.perez@empresa.local", pii["GOV_PII_EMAIL"].evidencia_redactada)
             self.assertEqual(mask_email("ana.perez@empresa.local"), "an***@***.local")

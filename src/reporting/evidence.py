@@ -27,7 +27,6 @@ RESUMEN_COLUMNS = [
     "chunk_tokens_p90",
     "n_huerfanos",
     "pii_hits",
-    "marcadores_pendientes",
 ]
 
 
@@ -64,7 +63,6 @@ def build_summary_rows(
             for finding in file_findings
             if finding.check_id.startswith("GOV_PII_") and finding.severidad in {"FAIL", "WARN"}
         )
-        pending = next((finding.detalle for finding in file_findings if finding.check_id == "GOV_PENDING_MARKERS" and finding.severidad == "WARN"), "")
         rows.append(
             {
                 "archivo": document.relative_path,
@@ -80,7 +78,6 @@ def build_summary_rows(
                 "chunk_tokens_p90": stats.get("tokens_p90", 0),
                 "n_huerfanos": stats.get("n_huerfanos", 0),
                 "pii_hits": pii_hits,
-                "marcadores_pendientes": pending,
             }
         )
     return rows

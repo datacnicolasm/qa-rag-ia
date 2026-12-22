@@ -103,7 +103,7 @@ Abre `http://localhost:8501`. Desde ahí se puede ejecutar una corrida, revisar 
 
 ## Configuración
 
-Los umbrales viven en `config.yaml`: densidad de extracción, frescura, campos de metadatos obligatorios, marcadores pendientes, PII, tamaño de chunks y overlap.
+Los umbrales viven en `config.yaml`: densidad de extracción, frescura, PII, tamaño de chunks y overlap.
 
 La frescura usa la fecha de modificación (`mtime`) del sistema de archivos. Copiar un archivo puede rejuvenecer esa fecha.
 

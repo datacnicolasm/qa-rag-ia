@@ -9,7 +9,7 @@ vigencia: 2027-12-22
 
 Esta carpeta contiene documentos ficticios para probar el motor sin usar archivos corporativos.
 
-Incluye casos válidos y casos controlados con problemas: salto de encabezados, enlace roto, marcadores pendientes, correo de ejemplo, errores de fórmula, hoja vacía y duplicados exactos.
+Incluye casos válidos y casos controlados con problemas: salto de encabezados, enlace roto, correo de ejemplo, errores de fórmula, hoja vacía y duplicados exactos.
 
 Regenerar con:
 

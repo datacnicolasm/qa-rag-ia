@@ -38,16 +38,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "md_allow_heading_skip": False,
     },
     "governance": {
-        "required_fields": ["autor", "area", "fecha_actualizacion", "vigencia"],
         "freshness_max_days": 365,
-        "pending_markers": [
-            "TBD",
-            "TODO",
-            "FIXME",
-            "XXX",
-            "En construcción",
-            "PENDIENTE",
-        ],
         "pii_enabled": True,
         "pii_mask_in_evidence": True,
         "pii_severity": "WARN",
