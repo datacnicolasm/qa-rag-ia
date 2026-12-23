@@ -1,5 +1,7 @@
 """Carga, defaults y validación de config.yaml."""
 
+import os
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -122,7 +124,6 @@ def validate_config(config: dict[str, Any]) -> None:
     if chunking.get("token_estimator") not in {"auto", "tiktoken", "heuristic"}:
         raise ConfigError("chunking.token_estimator debe ser auto, tiktoken o heuristic.")
 
-
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
     config_path = Path(path) if path else Path("config.yaml")
     if not config_path.exists():
@@ -134,6 +135,12 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigError("La configuración raíz debe ser un mapa YAML.")
     config = _deep_merge(DEFAULT_CONFIG, raw)
+
+    if os.getenv("INPUT_DIR"):
+        config["paths"]["input_dir"] = os.getenv("INPUT_DIR")
+    if os.getenv("OUTPUT_DIR"):
+        config["paths"]["output_dir"] = os.getenv("OUTPUT_DIR")
+
     validate_config(config)
     config["_config_path"] = str(config_path.resolve())
     return config
