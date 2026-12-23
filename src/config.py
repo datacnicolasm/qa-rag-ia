@@ -1,9 +1,8 @@
 """Carga, defaults y validación de config.yaml."""
 
-import os
-
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
