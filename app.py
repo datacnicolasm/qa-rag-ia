@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from src.config import ConfigError, load_config, resolve_app_path
+from src.storage.runtime import RuntimePathError, prepare_runtime_paths
 from src.ui.ayuda import render_help
 from src.ui.chunking import render_chunking
 from src.ui.components import HELP_SECTION, NAV_SECTIONS, init_nav_state, render_run_selector
@@ -35,9 +36,18 @@ def main() -> None:
         st.error(f"No se pudo cargar config.yaml: {exc}")
         return
 
-    output_dir = resolve_app_path(config["paths"]["output_dir"], ROOT)
     example_dir = resolve_app_path(config["paths"]["example_dir"], ROOT)
-    real_dir = resolve_app_path(config["paths"]["input_dir"], ROOT)
+    try:
+        runtime = prepare_runtime_paths(config, ROOT)
+    except RuntimePathError as exc:
+        st.error(f"No se pudieron preparar las carpetas de la aplicación: {exc}")
+        return
+
+    output_dir = runtime.output_dir
+    real_dir = runtime.input_dir
+    config["_uses_files_api"] = runtime.uses_files_api
+    config["_volume_input_dir"] = str(runtime.volume_input_dir)
+    config["_volume_output_dir"] = str(runtime.volume_output_dir)
 
     st.sidebar.markdown("### Navegación")
     st.sidebar.radio("Sección", NAV_SECTIONS, key="nav_section")

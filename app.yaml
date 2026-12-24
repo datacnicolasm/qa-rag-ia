@@ -3,5 +3,6 @@ command: ["streamlit", "run", "app.py"]
 env:
   # `volume` es el resource key del UC volume agregado en la app.
   # Databricks resuelve valueFrom a /Volumes/<catalog>/<schema>/<volume>.
+  # Apps no monta esa ruta: el código la usa con la Files API.
   - name: VOLUME_PATH
     valueFrom: volume

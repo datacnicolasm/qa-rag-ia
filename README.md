@@ -4,6 +4,8 @@ Herramienta local de calidad de datos para una base de conocimiento RAG. Se ejec
 
 El motor vive en `src/` y se orquesta desde `run_tests.py`. La interfaz visual es `app.py`.
 
+En Databricks Apps el Volume no se monta en `/Volumes`. La app lee `VOLUME_PATH` desde el recurso `volume` y accede a los archivos con la Files API (`databricks-sdk`).
+
 ## Requisitos
 
 - Python 3.10 o superior

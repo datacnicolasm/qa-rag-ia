@@ -9,6 +9,7 @@ import streamlit as st
 
 from src.config import is_databricks_env
 from src.pipeline import PipelineError, run_pipeline
+from src.storage.runtime import RuntimePathError, prepare_runtime_paths, publish_run
 from src.storage_diagnostics import (
     check_input_access,
     check_output_access,
@@ -20,17 +21,35 @@ from src.storage_diagnostics import (
 from src.ui.components import list_runs
 
 
+def _volume_paths(real_dir: Path, output_dir: Path, config: dict) -> tuple[Path, Path]:
+    """Devuelve las rutas originales del Volume cuando el motor usa caché local."""
+    volume_input = Path(config.get("_volume_input_dir") or real_dir)
+    volume_output = Path(config.get("_volume_output_dir") or output_dir)
+    return volume_input, volume_output
+
+
 def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
     """Ejecuta el motor y muestra el resultado o el error controlado."""
     with st.spinner("Ejecutando motor de calidad..."):
         try:
-            report, run_dir = run_pipeline(input_dir, output_dir, config)
+            working_input = input_dir
+            working_output = output_dir
+            if config.get("_uses_files_api"):
+                runtime = prepare_runtime_paths(config, Path.cwd())
+                working_input = runtime.input_dir
+                working_output = runtime.output_dir
+            report, run_dir = run_pipeline(working_input, working_output, config)
+            evidence_label = str(run_dir)
+            if config.get("_uses_files_api"):
+                volume_output = Path(config["_volume_output_dir"])
+                publish_run(run_dir, working_output, volume_output)
+                evidence_label = f"{volume_output}/{run_dir.name}"
             st.success(
                 f"Corrida {report.run_id} finalizada con estado {report.summary['estado_global']}."
             )
-            st.write(f"Evidencias: `{run_dir}`")
+            st.write(f"Evidencias: `{evidence_label}`")
             st.rerun()
-        except (PipelineError, FileNotFoundError, PermissionError, OSError) as exc:
+        except (PipelineError, RuntimePathError, FileNotFoundError, PermissionError, OSError) as exc:
             st.error(str(exc))
 
 
@@ -39,8 +58,8 @@ def _render_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:
     log_storage_diagnostics(input_dir, output_dir)
     with st.expander("Diagnóstico de rutas", expanded=True):
         st.caption(
-            "Si el catálogo muestra las carpetas y aquí no, revise si el Volume está "
-            "agregado como recurso de la app y si el service principal tiene READ/WRITE VOLUME."
+            "Databricks Apps no monta `/Volumes` en el contenedor. Si el Volume está "
+            "agregado como recurso, la app lo lee y escribe con la Files API."
         )
         st.write("Variables de entorno")
         st.dataframe(pd.DataFrame([environment_snapshot()]), width="stretch", hide_index=True)
@@ -104,11 +123,17 @@ def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict)
         st.button("Ejecutar pruebas", type="primary", disabled=True)
         return
 
-    st.write(f"Volume de entrada (`INPUT_DIR`): `{real_dir}`")
-    st.write(f"Volume de salida (`OUTPUT_DIR`): `{output_dir}`")
+    volume_input, volume_output = _volume_paths(real_dir, output_dir, config)
+    st.write(f"Volume de entrada (`INPUT_DIR`): `{volume_input}`")
+    st.write(f"Volume de salida (`OUTPUT_DIR`): `{volume_output}`")
+    if config.get("_uses_files_api"):
+        st.caption(
+            "La app no ve `/Volumes` como disco local. Descarga los documentos a una "
+            "caché temporal, ejecuta el motor y vuelve a subir las evidencias al Volume."
+        )
 
-    input_ok, input_message = check_input_access(real_dir)
-    output_ok, output_message = check_output_access(output_dir)
+    input_ok, input_message = check_input_access(volume_input)
+    output_ok, output_message = check_output_access(volume_output)
     if input_ok:
         st.success(f"Entrada: {input_message}")
     else:
@@ -118,7 +143,7 @@ def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict)
     else:
         st.error(output_message)
 
-    _render_storage_diagnostics(real_dir, output_dir)
+    _render_storage_diagnostics(volume_input, volume_output)
 
     can_run = input_ok and output_ok
     if st.button("Ejecutar pruebas", type="primary", disabled=not can_run):

@@ -7,6 +7,14 @@ import os
 from pathlib import Path
 from typing import Any
 
+from src.storage.uc_files import (
+    UcFilesClient,
+    UcVolumeError,
+    needs_files_api,
+    normalize_volume_path,
+    volumes_mount_available,
+)
+
 
 LOGGER = logging.getLogger("qa_rag.storage")
 MAX_LISTED_NAMES = 12
@@ -22,11 +30,8 @@ def _ensure_logger() -> None:
     LOGGER.propagate = False
 
 
-def inspect_path(path: Path) -> dict[str, Any]:
-    """Inspecciona una ruta sin ocultar errores de permiso como si no existiera.
-
-    Recibe la ruta. Devuelve existencia, tipo, lectura, escritura, listado y el error real.
-    """
+def inspect_uc_path(path: Path, client: UcFilesClient | None = None) -> dict[str, Any]:
+    """Inspecciona una ruta de Volume mediante Files API."""
     info: dict[str, Any] = {
         "path": str(path),
         "exists": False,
@@ -37,6 +42,59 @@ def inspect_path(path: Path) -> dict[str, Any]:
         "entries": [],
         "error_type": "",
         "error": "",
+        "access": "files_api",
+    }
+    files_client = client or UcFilesClient()
+    remote = normalize_volume_path(path)
+    try:
+        exists = files_client.directory_exists(remote)
+    except UcVolumeError as exc:
+        info["error_type"] = "permission" if "permiso" in str(exc).lower() else "os_error"
+        info["error"] = str(exc)
+        return info
+
+    if not exists:
+        info["error_type"] = "not_found"
+        info["error"] = "No existe"
+        return info
+
+    info["exists"] = True
+    info["is_dir"] = True
+    info["readable"] = True
+    info["writable"] = True
+    try:
+        entries = files_client.list_directory(remote)
+        info["listable"] = True
+        info["entries"] = [entry.name for entry in entries[:MAX_LISTED_NAMES]]
+        info["entry_count"] = len(entries)
+    except UcVolumeError as exc:
+        info["error_type"] = "permission" if "permiso" in str(exc).lower() else "os_error"
+        info["error"] = str(exc)
+        info["readable"] = False
+        info["writable"] = False
+    return info
+
+
+def inspect_path(path: Path, client: UcFilesClient | None = None) -> dict[str, Any]:
+    """Inspecciona una ruta sin ocultar errores de permiso como si no existiera.
+
+    Recibe la ruta. Devuelve existencia, tipo, lectura, escritura, listado y el error real.
+    En Databricks Apps, si `/Volumes` no está montado, consulta el Volume por Files API.
+    """
+    if needs_files_api(path):
+        return inspect_uc_path(path, client)
+
+    info: dict[str, Any] = {
+        "path": str(path),
+        "exists": False,
+        "is_dir": False,
+        "readable": False,
+        "writable": False,
+        "listable": False,
+        "entries": [],
+        "error_type": "",
+        "error": "",
+        "access": "filesystem",
     }
     try:
         path.stat()
@@ -76,11 +134,27 @@ def inspect_path(path: Path) -> dict[str, Any]:
     return info
 
 
-def inspect_path_chain(path: Path) -> list[dict[str, Any]]:
+def _volume_chain(path: Path) -> list[Path]:
+    """Arma la cadena desde la raíz del Volume hasta la carpeta final."""
+    parts = path.parts
+    if len(parts) < 5 or parts[1] != "Volumes":
+        return [path]
+    current = Path("/Volumes") / parts[2] / parts[3] / parts[4]
+    chain = [current]
+    for part in parts[5:]:
+        current = current / part
+        chain.append(current)
+    return chain
+
+
+def inspect_path_chain(path: Path, client: UcFilesClient | None = None) -> list[dict[str, Any]]:
     """Inspecciona la ruta y cada carpeta padre, de la raíz hacia la hoja.
 
     Recibe la ruta final. Devuelve una fila de diagnóstico por cada nivel.
     """
+    if needs_files_api(path):
+        return [inspect_path(item, client) for item in _volume_chain(path)]
+
     chain: list[Path] = []
     current = path
     seen: set[str] = set()
@@ -93,18 +167,22 @@ def inspect_path_chain(path: Path) -> list[dict[str, Any]]:
         if current.parent == current:
             break
         current = current.parent
-    return [inspect_path(item) for item in reversed(chain)]
+    return [inspect_path(item, client) for item in reversed(chain)]
 
 
 def environment_snapshot() -> dict[str, str]:
     """Resume las variables de entorno relevantes, sin secretos."""
+    volume_path = os.getenv("VOLUME_PATH") or ""
+    files_api = needs_files_api(volume_path) if volume_path else False
     return {
         "APP_ENV": os.getenv("APP_ENV") or "(no definida)",
-        "VOLUME_PATH": os.getenv("VOLUME_PATH") or "(no definida)",
+        "VOLUME_PATH": volume_path or "(no definida)",
         "INPUT_DIR": os.getenv("INPUT_DIR") or "(no definida)",
         "OUTPUT_DIR": os.getenv("OUTPUT_DIR") or "(no definida)",
         "DATABRICKS_HOST_definido": "si" if os.getenv("DATABRICKS_HOST") else "no",
         "DATABRICKS_RUNTIME_VERSION": os.getenv("DATABRICKS_RUNTIME_VERSION") or "(no definida)",
+        "volumes_montado": "si" if volumes_mount_available() else "no",
+        "acceso_volume": "files_api" if files_api else "filesystem",
         "cwd": str(Path.cwd()),
     }
 
@@ -115,11 +193,13 @@ def format_path_status(info: dict[str, Any]) -> str:
         f"existe={info['exists']} carpeta={info['is_dir']} "
         f"lectura={info['readable']} escritura={info['writable']} listado={info['listable']}"
     )
+    access = info.get("access")
+    prefix = f"{info['path']} | acceso={access} | {flags}" if access else f"{info['path']} | {flags}"
     if info.get("error"):
-        return f"{info['path']} | {flags} | {info['error_type']}: {info['error']}"
+        return f"{prefix} | {info['error_type']}: {info['error']}"
     count = info.get("entry_count")
     extra = f" | entradas={count}" if count is not None else ""
-    return f"{info['path']} | {flags}{extra}"
+    return f"{prefix}{extra}"
 
 
 def log_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:

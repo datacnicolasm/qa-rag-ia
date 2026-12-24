@@ -22,6 +22,7 @@ IMPORT_NAMES = {
     "python-docx": "docx",
     "pyyaml": "yaml",
     "pillow": "PIL",
+    "databricks-sdk": "databricks.sdk",
 }
 
 CRITICAL_TRANSITIVE = {

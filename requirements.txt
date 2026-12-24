@@ -4,3 +4,5 @@ openpyxl==3.1.5
 xlrd==2.0.2
 python-docx==1.2.0
 PyYAML==6.0.5
+# Databricks Apps no monta /Volumes; la Files API lee y escribe el UC Volume.
+databricks-sdk==0.180.0
