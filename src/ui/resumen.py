@@ -7,10 +7,13 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from src.llm.client import resolve_model_name
+from src.llm.service import MISSING_MODEL_MESSAGE, SUMMARY_FILENAME, generate_executive_summary
+from src.storage.runtime import RuntimePathError, publish_run
 from src.ui.components import header_with_help, help_button
 
 
-def render_summary(report: dict, resumen: pd.DataFrame) -> None:
+def render_summary(report: dict, resumen: pd.DataFrame, config: dict, run_dir: Path) -> None:
     """Muestra métricas globales, tabla por archivo y distribución de estados."""
     header_with_help("Resumen de cumplimiento", "help_resumen")
     summary = report["summary"]
@@ -51,6 +54,57 @@ def render_summary(report: dict, resumen: pd.DataFrame) -> None:
             help_button("n_chunks", "help_metric_chunks", term="n_chunks")
         with metric_help[3]:
             help_button("chunk_tokens_p90", "help_metric_p90", term="chunk_tokens_p90")
+
+    _render_executive_summary(report, config, run_dir)
+
+
+def _render_executive_summary(report: dict, config: dict, run_dir: Path) -> None:
+    """Muestra el resumen IA bajo demanda y reutiliza `llm_summary.md` si ya existe."""
+    st.subheader("Resumen ejecutivo (IA)")
+    cache_path = run_dir / SUMMARY_FILENAME
+    cached = cache_path.read_text(encoding="utf-8").strip() if cache_path.is_file() else ""
+    model_ready = bool(resolve_model_name(config))
+
+    if not model_ready:
+        st.info(MISSING_MODEL_MESSAGE)
+
+    if cached:
+        st.markdown(cached)
+        regenerate = st.button("Regenerar", disabled=not model_ready, key="regen_llm_summary")
+        if regenerate:
+            _generate_and_store(report, config, run_dir, force_refresh=True)
+        return
+
+    generate = st.button(
+        "Generar resumen ejecutivo con IA",
+        type="primary",
+        disabled=not model_ready,
+        key="generate_llm_summary",
+    )
+    if generate:
+        _generate_and_store(report, config, run_dir, force_refresh=False)
+
+
+def _generate_and_store(report: dict, config: dict, run_dir: Path, force_refresh: bool) -> None:
+    """Llama al servicio LLM, muestra el resultado y persiste la caché si hubo éxito."""
+    with st.spinner("Generando resumen ejecutivo..."):
+        summary = generate_executive_summary(
+            report,
+            config,
+            run_dir=run_dir,
+            force_refresh=force_refresh,
+        )
+    cache_path = run_dir / SUMMARY_FILENAME
+    if cache_path.is_file() and summary.strip() == cache_path.read_text(encoding="utf-8").strip():
+        if config.get("_uses_files_api"):
+            try:
+                publish_run(run_dir, run_dir.parent, config["_volume_output_dir"])
+            except RuntimePathError as exc:
+                st.warning(str(exc))
+        st.markdown(summary)
+        st.rerun()
+        return
+    st.error(summary)
 
 
 def render_copy_report(run_dir: Path) -> None:

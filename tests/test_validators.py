@@ -54,9 +54,10 @@ class ValidatorTests(unittest.TestCase):
             gov = {finding.check_id: finding for finding in validate_governance(document, self.config)}
             pii = {finding.check_id: finding for finding in validate_pii(document, self.config)}
             self.assertNotIn("GOV_REQUIRED_METADATA", gov)
-            self.assertNotIn("GOV_PENDING_MARKERS", gov)
             self.assertNotIn("GOV_DATE_FALLBACK", gov)
             self.assertIn("GOV_FRESHNESS", gov)
+            self.assertEqual(gov["GOV_PENDING_MARKERS"].severidad, "WARN")
+            self.assertIn("TODO", gov["GOV_PENDING_MARKERS"].evidencia_redactada)
             self.assertEqual(pii["GOV_PII_EMAIL"].severidad, "WARN")
             self.assertNotIn("ana.perez@empresa.local", pii["GOV_PII_EMAIL"].evidencia_redactada)
             self.assertEqual(mask_email("ana.perez@empresa.local"), "an***@***.local")
@@ -96,6 +97,40 @@ class ValidatorTests(unittest.TestCase):
             self.assertIn("***7890", pii["GOV_PII_ID"].evidencia_redactada)
             self.assertNotIn("2026", pii["GOV_PII_PHONE"].evidencia_redactada)
             self.assertNotIn("PROJ-4567", pii.get("GOV_PII_ID", pii["GOV_PII_PHONE"]).evidencia_redactada)
+
+    def test_pending_markers_detect_draft_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "borrador.md"
+            path.write_text(
+                "# Borrador\n\nTBD: falta el alcance.\nPENDIENTE de revisión.\nTODO: completar responsables.\n",
+                encoding="utf-8",
+            )
+            document = parse_file(_candidate(path))
+            findings = {finding.check_id: finding for finding in validate_governance(document, self.config)}
+            pending = findings["GOV_PENDING_MARKERS"]
+            self.assertEqual(pending.severidad, "WARN")
+            self.assertIn("TBD", pending.evidencia_redactada)
+            self.assertIn("PENDIENTE", pending.evidencia_redactada)
+            self.assertIn("TODO", pending.evidencia_redactada)
+            self.assertIn("linea=", pending.evidencia_redactada)
+
+    def test_pending_markers_ignore_spanish_todo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "completo.md"
+            path.write_text("# Guía\n\nEste documento aplica para todo el equipo.\n", encoding="utf-8")
+            document = parse_file(_candidate(path))
+            findings = {finding.check_id: finding for finding in validate_governance(document, self.config)}
+            self.assertEqual(findings["GOV_PENDING_MARKERS"].severidad, "PASS")
+
+    def test_pending_markers_can_be_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "apagado.md"
+            path.write_text("# Borrador\n\nTODO: completar.\n", encoding="utf-8")
+            document = parse_file(_candidate(path))
+            config = load_config(ROOT / "config.yaml")
+            config["governance"]["pending_markers_enabled"] = False
+            findings = {finding.check_id: finding for finding in validate_governance(document, config)}
+            self.assertNotIn("GOV_PENDING_MARKERS", findings)
 
 
 if __name__ == "__main__":

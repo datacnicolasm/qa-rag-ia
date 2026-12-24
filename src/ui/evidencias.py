@@ -14,6 +14,7 @@ ARTIFACTS = [
     "chunks.csv",
     "duplicados.csv",
     "reporte.md",
+    "llm_summary.md",
     "config_snapshot.yaml",
 ]
 

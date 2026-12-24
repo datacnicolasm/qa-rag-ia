@@ -279,6 +279,14 @@ def _threshold_freshness(config: dict[str, Any]) -> str:
     return f"Alerta si el archivo lleva más de {days} días sin modificarse."
 
 
+def _threshold_pending_markers(config: dict[str, Any]) -> str:
+    gov = config["governance"]
+    enabled = "activa" if gov.get("pending_markers_enabled", True) else "apagada"
+    markers = _join(gov.get("pending_markers"))
+    severity = gov.get("pending_markers_severity", "WARN")
+    return f"Detección de marcadores: {enabled}. Severidad: {severity}. Marcadores: {markers}."
+
+
 def _threshold_pii(config: dict[str, Any]) -> str:
     gov = config["governance"]
     enabled = "activa" if gov.get("pii_enabled", True) else "apagada"
@@ -507,6 +515,15 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "Un documento viejo puede contradecir procesos actuales y el RAG lo citaría igual.",
         "Revise si el contenido sigue vigente, actualícelo o archive el archivo.",
         _threshold_freshness,
+    ),
+    _check(
+        "GOV_PENDING_MARKERS",
+        "Marcadores de contenido pendiente",
+        BLOCK_GOVERNANCE,
+        "Busca marcas de borrador o texto incompleto, como TODO, TBD, PENDIENTE o POR DEFINIR.",
+        "Si el RAG indexa un documento a medias, puede responder con huecos, instrucciones internas o datos aún no definidos.",
+        "Complete o retire el marcador, o deje explícito que el documento ya está listo para indexarse.",
+        _threshold_pending_markers,
     ),
     _check(
         "GOV_PII",

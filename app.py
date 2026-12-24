@@ -31,7 +31,9 @@ def main() -> None:
         st.session_state["selected_run"] = pending_run
     init_nav_state()
     st.title("Calidad de datos para base de conocimiento RAG")
-    st.caption("Motor local y determinístico. Sin LLMs, embeddings ni conexión a internet.")
+    st.caption(
+        "Motor determinístico de calidad RAG. El resumen ejecutivo con IA se genera solo bajo demanda."
+    )
 
     try:
         config = load_config(ROOT / "config.yaml")
@@ -90,7 +92,7 @@ def main() -> None:
     resumen = pd.read_csv(resumen_path) if resumen_path.exists() else pd.DataFrame()
 
     if section == "Resumen":
-        render_summary(report, resumen)
+        render_summary(report, resumen, config, run_dir)
     elif section == "Resumen para copiar/pegar":
         render_copy_report(run_dir)
     elif section == "Integridad":

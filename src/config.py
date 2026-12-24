@@ -46,6 +46,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "pii_exclude_email_domains": ["example.com", "ejemplo.com", "example.org"],
         "boilerplate_min_chars": 80,
         "boilerplate_min_docs": 2,
+        "pending_markers_enabled": True,
+        "pending_markers_severity": "WARN",
+        "pending_markers": ["TODO", "TBD", "PENDIENTE", "POR DEFINIR", "FIXME", "XXX"],
     },
     "chunking": {
         "chunk_size_tokens": 500,
@@ -206,6 +209,14 @@ def validate_config(config: dict[str, Any]) -> None:
     _require_number(governance, "boilerplate_min_docs", 2)
     if governance.get("pii_severity") not in {"FAIL", "WARN", "INFO"}:
         raise ConfigError("governance.pii_severity debe ser FAIL, WARN o INFO.")
+    if governance.get("pending_markers_severity") not in {"FAIL", "WARN", "INFO"}:
+        raise ConfigError("governance.pending_markers_severity debe ser FAIL, WARN o INFO.")
+    pending_markers = governance.get("pending_markers")
+    if governance.get("pending_markers_enabled", True):
+        if not isinstance(pending_markers, list) or not pending_markers:
+            raise ConfigError("governance.pending_markers debe ser una lista no vacía si la regla está habilitada.")
+        if any(not str(marker).strip() for marker in pending_markers):
+            raise ConfigError("governance.pending_markers no puede incluir valores vacíos.")
 
     chunking = config["chunking"]
     _require_number(chunking, "chunk_size_tokens", 1)

@@ -44,6 +44,15 @@ governance:
     - example.org
   boilerplate_min_chars: 80
   boilerplate_min_docs: 2
+  pending_markers_enabled: true
+  pending_markers_severity: WARN
+  pending_markers:
+    - TODO
+    - TBD
+    - PENDIENTE
+    - POR DEFINIR
+    - FIXME
+    - XXX
 
 chunking:
   chunk_size_tokens: 500
