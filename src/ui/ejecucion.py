@@ -2,56 +2,22 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
 from src.config import is_databricks_env
 from src.pipeline import PipelineError, run_pipeline
+from src.storage_diagnostics import (
+    check_input_access,
+    check_output_access,
+    environment_snapshot,
+    format_path_status,
+    inspect_path_chain,
+    log_storage_diagnostics,
+)
 from src.ui.components import list_runs
-
-
-def _check_input_access(path: Path) -> tuple[bool, str]:
-    """Valida que la carpeta de entrada exista y se pueda leer."""
-    try:
-        if not path.exists():
-            return False, f"La carpeta de entrada no existe: {path}"
-        if not path.is_dir():
-            return False, f"La ruta de entrada no es una carpeta: {path}"
-        if not os.access(path, os.R_OK | os.X_OK):
-            return False, f"No hay permiso de lectura sobre la carpeta de entrada: {path}"
-        next(path.iterdir(), None)
-        return True, "Lectura disponible."
-    except PermissionError:
-        return False, (
-            "No hay permiso de lectura sobre la carpeta de entrada. "
-            "Revise los permisos del Service Principal sobre el Volume."
-        )
-    except OSError as exc:
-        return False, f"No se pudo acceder a la carpeta de entrada: {exc}"
-
-
-def _check_output_access(path: Path) -> tuple[bool, str]:
-    """Valida que la carpeta de salida exista o se pueda crear, y que se pueda escribir."""
-    try:
-        if path.exists():
-            if not path.is_dir():
-                return False, f"La ruta de salida no es una carpeta: {path}"
-            if not os.access(path, os.W_OK | os.X_OK):
-                return False, f"No hay permiso de escritura sobre la carpeta de salida: {path}"
-            return True, "Escritura disponible."
-        parent = path.parent
-        if parent.exists() and os.access(parent, os.W_OK | os.X_OK):
-            return True, "La carpeta de salida aún no existe; se podrá crear al ejecutar."
-        return False, f"No se puede escribir en la carpeta de salida: {path}"
-    except PermissionError:
-        return False, (
-            "No hay permiso de escritura sobre la carpeta de salida. "
-            "Revise los permisos del Service Principal sobre el Volume."
-        )
-    except OSError as exc:
-        return False, f"No se pudo acceder a la carpeta de salida: {exc}"
 
 
 def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
@@ -66,6 +32,37 @@ def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
             st.rerun()
         except (PipelineError, FileNotFoundError, PermissionError, OSError) as exc:
             st.error(str(exc))
+
+
+def _render_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:
+    """Muestra el entorno y la cadena de carpetas para diagnosticar Volumes."""
+    log_storage_diagnostics(input_dir, output_dir)
+    with st.expander("Diagnóstico de rutas", expanded=True):
+        st.caption(
+            "Si el catálogo muestra las carpetas y aquí no, revise si el Volume está "
+            "agregado como recurso de la app y si el service principal tiene READ/WRITE VOLUME."
+        )
+        st.write("Variables de entorno")
+        st.dataframe(pd.DataFrame([environment_snapshot()]), width="stretch", hide_index=True)
+        rows = []
+        for label, path in (("entrada", input_dir), ("salida", output_dir)):
+            for info in inspect_path_chain(path):
+                rows.append(
+                    {
+                        "uso": label,
+                        "ruta": info["path"],
+                        "existe": info["exists"],
+                        "carpeta": info["is_dir"],
+                        "lectura": info["readable"],
+                        "escritura": info["writable"],
+                        "listado": info["listable"],
+                        "detalle": info.get("error") or ", ".join(info.get("entries") or []),
+                    }
+                )
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+        st.caption("Las mismas líneas quedan en los logs de la aplicación.")
+        for label, path in (("entrada", input_dir), ("salida", output_dir)):
+            st.text(f"{label}: {format_path_status(inspect_path_chain(path)[-1])}")
 
 
 def _render_local_execution(
@@ -103,14 +100,15 @@ def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict)
             + ", ".join(missing)
             + ". Declárelas en app.yaml con las rutas de los Volumes."
         )
+        _render_storage_diagnostics(real_dir, output_dir)
         st.button("Ejecutar pruebas", type="primary", disabled=True)
         return
 
     st.write(f"Volume de entrada (`INPUT_DIR`): `{real_dir}`")
     st.write(f"Volume de salida (`OUTPUT_DIR`): `{output_dir}`")
 
-    input_ok, input_message = _check_input_access(real_dir)
-    output_ok, output_message = _check_output_access(output_dir)
+    input_ok, input_message = check_input_access(real_dir)
+    output_ok, output_message = check_output_access(output_dir)
     if input_ok:
         st.success(f"Entrada: {input_message}")
     else:
@@ -119,6 +117,8 @@ def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict)
         st.success(f"Salida: {output_message}")
     else:
         st.error(output_message)
+
+    _render_storage_diagnostics(real_dir, output_dir)
 
     can_run = input_ok and output_ok
     if st.button("Ejecutar pruebas", type="primary", disabled=not can_run):

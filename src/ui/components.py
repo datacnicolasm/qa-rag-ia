@@ -31,9 +31,12 @@ def list_runs(output_dir: Path) -> list[Path]:
 
     Recibe la carpeta de evidencias y devuelve las rutas `run_*`.
     """
-    if not output_dir.exists():
+    try:
+        if not output_dir.exists():
+            return []
+        runs = [path for path in output_dir.iterdir() if path.is_dir() and path.name.startswith("run_")]
+    except OSError:
         return []
-    runs = [path for path in output_dir.iterdir() if path.is_dir() and path.name.startswith("run_")]
     return sorted(runs, key=lambda item: item.name, reverse=True)
 
 
