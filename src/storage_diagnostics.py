@@ -100,6 +100,7 @@ def environment_snapshot() -> dict[str, str]:
     """Resume las variables de entorno relevantes, sin secretos."""
     return {
         "APP_ENV": os.getenv("APP_ENV") or "(no definida)",
+        "VOLUME_PATH": os.getenv("VOLUME_PATH") or "(no definida)",
         "INPUT_DIR": os.getenv("INPUT_DIR") or "(no definida)",
         "OUTPUT_DIR": os.getenv("OUTPUT_DIR") or "(no definida)",
         "DATABRICKS_HOST_definido": "si" if os.getenv("DATABRICKS_HOST") else "no",

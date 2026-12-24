@@ -90,15 +90,15 @@ def _render_local_execution(
 def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict) -> None:
     """Muestra las rutas de Volume, su accesibilidad y el botón de ejecución."""
     missing = []
-    if not config.get("_input_dir_from_env"):
-        missing.append("INPUT_DIR")
-    if not config.get("_output_dir_from_env"):
-        missing.append("OUTPUT_DIR")
+    if not config.get("_volume_path") and not config.get("_input_dir_from_env"):
+        missing.append("VOLUME_PATH")
+    if not config.get("_volume_path") and not config.get("_output_dir_from_env"):
+        missing.append("VOLUME_PATH")
+    missing = list(dict.fromkeys(missing))
     if missing:
         st.error(
-            "Faltan variables de entorno en Databricks Apps: "
-            + ", ".join(missing)
-            + ". Declárelas en app.yaml con las rutas de los Volumes."
+            "Falta VOLUME_PATH. En app.yaml debe existir `valueFrom: volume`, "
+            "y en la app el recurso UC volume con resource key `volume`."
         )
         _render_storage_diagnostics(real_dir, output_dir)
         st.button("Ejecutar pruebas", type="primary", disabled=True)

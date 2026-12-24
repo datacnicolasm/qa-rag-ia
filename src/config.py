@@ -130,6 +130,9 @@ def _normalized_app_env(config: dict[str, Any] | None = None) -> str:
 def _detect_databricks_runtime(input_dir: str | None = None) -> bool:
     if os.getenv("DATABRICKS_RUNTIME_VERSION") or os.getenv("DATABRICKS_HOST"):
         return True
+    volume_path = os.getenv("VOLUME_PATH") or ""
+    if volume_path.startswith(VOLUMES_PREFIX):
+        return True
     candidate = input_dir if input_dir is not None else (os.getenv("INPUT_DIR") or "")
     return str(candidate).startswith(VOLUMES_PREFIX)
 
@@ -148,7 +151,7 @@ def is_databricks_env(config: dict[str, Any] | None = None) -> bool:
     """Determina si la aplicación corre en Databricks Apps.
 
     Recibe la configuración opcional. Si `APP_ENV` está definido, respeta ese valor;
-    si no, detecta Databricks por variables de runtime o por `INPUT_DIR` en `/Volumes/`.
+    si no, detecta Databricks por variables de runtime o por rutas en `/Volumes/`.
     """
     app_env = _normalized_app_env(config)
     if app_env == "databricks":
@@ -224,7 +227,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     if not config_path.exists():
         raise ConfigError(f"No se encontró el archivo de configuración: {config_path}")
 
-    # En local se admite `.env`. En Databricks Apps, INPUT_DIR y OUTPUT_DIR salen de app.yaml.
+    # En local se admite `.env`. En Databricks Apps, VOLUME_PATH sale del resource key `volume`.
     if _should_load_dotenv():
         _load_dotenv(config_path.resolve().parent / ".env")
 
@@ -240,9 +243,14 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         raise ConfigError("La configuración raíz debe ser un mapa YAML.")
     config = _deep_merge(DEFAULT_CONFIG, raw)
 
-    # Si app.yaml o el entorno definen INPUT_DIR y OUTPUT_DIR, reemplazan config.yaml.
+    # VOLUME_PATH llega desde valueFrom: volume. INPUT_DIR y OUTPUT_DIR pueden sobreescribir las subcarpetas.
+    volume_path = (os.getenv("VOLUME_PATH") or "").rstrip("/")
     input_dir = os.getenv("INPUT_DIR")
     output_dir = os.getenv("OUTPUT_DIR")
+    if not input_dir and volume_path:
+        input_dir = f"{volume_path}/archivos"
+    if not output_dir and volume_path:
+        output_dir = f"{volume_path}/evidencias"
     if input_dir:
         config["paths"]["input_dir"] = input_dir
     if output_dir:
@@ -251,6 +259,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     validate_config(config)
     config["_config_path"] = str(config_path.resolve())
     config["_app_env"] = app_env
+    config["_volume_path"] = volume_path
     config["_input_dir_from_env"] = bool(input_dir)
     config["_output_dir_from_env"] = bool(output_dir)
     return config

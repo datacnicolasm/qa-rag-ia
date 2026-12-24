@@ -1,7 +1,7 @@
 command: ["streamlit", "run", "app.py"]
 
 env:
-  - name: INPUT_DIR
-    value: "/Volumes/dbw_mlops_pt/rag-qa/app-rag-qa/archivos"
-  - name: OUTPUT_DIR
-    value: "/Volumes/dbw_mlops_pt/rag-qa/app-rag-qa/evidencias"
+  # `volume` es el resource key del UC volume agregado en la app.
+  # Databricks resuelve valueFrom a /Volumes/<catalog>/<schema>/<volume>.
+  - name: VOLUME_PATH
+    valueFrom: volume

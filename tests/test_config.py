@@ -18,6 +18,7 @@ ENV_KEYS = (
     "APP_ENV",
     "INPUT_DIR",
     "OUTPUT_DIR",
+    "VOLUME_PATH",
     "DATABRICKS_RUNTIME_VERSION",
     "DATABRICKS_HOST",
 )
@@ -124,6 +125,15 @@ class ConfigEnvTests(unittest.TestCase):
             os.environ["APP_ENV"] = "staging"
             with self.assertRaises(ConfigError):
                 load_config(self._project(tmp))
+
+    def test_volume_path_builds_input_and_output_subdirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["VOLUME_PATH"] = "/Volumes/catalogo/esquema/volumen"
+            config = load_config(self._project(tmp))
+            self.assertEqual(config["paths"]["input_dir"], "/Volumes/catalogo/esquema/volumen/archivos")
+            self.assertEqual(config["paths"]["output_dir"], "/Volumes/catalogo/esquema/volumen/evidencias")
+            self.assertEqual(config["_volume_path"], "/Volumes/catalogo/esquema/volumen")
+            self.assertTrue(is_databricks_env(config))
 
     def test_resolve_app_path_keeps_volumes_absolute(self) -> None:
         root = Path("/tmp/proyecto")
