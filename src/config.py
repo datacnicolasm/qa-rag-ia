@@ -61,6 +61,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "fail_severities": ["FAIL"],
         "warn_severities": ["WARN"],
     },
+    "llm": {
+        "model": None,
+    },
 }
 
 VALID_APP_ENVS = {"local", "databricks"}
@@ -255,6 +258,10 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         config["paths"]["input_dir"] = input_dir
     if output_dir:
         config["paths"]["output_dir"] = output_dir
+
+    # LLM_MODEL es opcional: en Apps sale de valueFrom: model; en local puede venir de .env.
+    llm_model = (os.getenv("LLM_MODEL") or "").strip()
+    config["llm"]["model"] = llm_model or None
 
     validate_config(config)
     config["_config_path"] = str(config_path.resolve())

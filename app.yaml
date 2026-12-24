@@ -6,3 +6,7 @@ env:
   # Apps no monta esa ruta: el código la usa con la Files API.
   - name: VOLUME_PATH
     valueFrom: volume
+  # `model` es el resource key del modelo Unity Gateway agregado en la app.
+  # Databricks inyecta en LLM_MODEL el identificador del serving endpoint.
+  - name: LLM_MODEL
+    valueFrom: model

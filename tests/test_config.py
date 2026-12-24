@@ -19,6 +19,7 @@ ENV_KEYS = (
     "INPUT_DIR",
     "OUTPUT_DIR",
     "VOLUME_PATH",
+    "LLM_MODEL",
     "DATABRICKS_RUNTIME_VERSION",
     "DATABRICKS_HOST",
 )
@@ -76,6 +77,7 @@ class ConfigEnvTests(unittest.TestCase):
             self.assertEqual(config["paths"]["output_dir"], "evidencias")
             self.assertFalse(config["_input_dir_from_env"])
             self.assertFalse(config["_output_dir_from_env"])
+            self.assertIsNone(config["llm"]["model"])
 
     def test_dotenv_does_not_override_existing_os_var(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,6 +136,24 @@ class ConfigEnvTests(unittest.TestCase):
             self.assertEqual(config["paths"]["output_dir"], "/Volumes/catalogo/esquema/volumen/evidencias")
             self.assertEqual(config["_volume_path"], "/Volumes/catalogo/esquema/volumen")
             self.assertTrue(is_databricks_env(config))
+
+    def test_llm_model_from_os_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["LLM_MODEL"] = "catalogo.esquema.openjev"
+            config = load_config(self._project(tmp))
+            self.assertEqual(config["llm"]["model"], "catalogo.esquema.openjev")
+
+    def test_llm_model_from_dotenv_when_os_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = self._project(tmp, "APP_ENV=local\nLLM_MODEL=modelo_local\n")
+            config = load_config(config_path)
+            self.assertEqual(config["llm"]["model"], "modelo_local")
+
+    def test_blank_llm_model_stays_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["LLM_MODEL"] = "   "
+            config = load_config(self._project(tmp))
+            self.assertIsNone(config["llm"]["model"])
 
     def test_resolve_app_path_keeps_volumes_absolute(self) -> None:
         root = Path("/tmp/proyecto")
