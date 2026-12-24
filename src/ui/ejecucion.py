@@ -9,7 +9,7 @@ import streamlit as st
 
 from src.config import is_databricks_env
 from src.pipeline import PipelineError, run_pipeline
-from src.storage.runtime import RuntimePathError, prepare_runtime_paths, publish_run
+from src.storage.runtime import RuntimePathError, publish_run, sync_input_cache
 from src.storage_diagnostics import (
     check_input_access,
     check_output_access,
@@ -36,9 +36,8 @@ def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
             working_input = input_dir
             working_output = output_dir
             if config.get("_uses_files_api"):
-                runtime = prepare_runtime_paths(config, Path.cwd())
-                working_input = runtime.input_dir
-                working_output = runtime.output_dir
+                working_input = sync_input_cache(config, Path.cwd())
+                working_output = output_dir
             report, run_dir = run_pipeline(working_input, working_output, config)
             evidence_label = str(run_dir)
             if config.get("_uses_files_api"):
@@ -49,6 +48,7 @@ def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
                 f"Corrida {report.run_id} finalizada con estado {report.summary['estado_global']}."
             )
             st.write(f"Evidencias: `{evidence_label}`")
+            st.session_state["pending_selected_run"] = run_dir.name
             st.rerun()
         except (PipelineError, RuntimePathError, FileNotFoundError, PermissionError, OSError) as exc:
             st.error(str(exc))
@@ -56,8 +56,11 @@ def _run_engine(input_dir: Path, output_dir: Path, config: dict) -> None:
 
 def _render_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:
     """Muestra el entorno y la cadena de carpetas para diagnosticar Volumes."""
-    log_storage_diagnostics(input_dir, output_dir)
-    with st.expander("Diagnóstico de rutas", expanded=True):
+    with st.expander("Diagnóstico de rutas", expanded=False):
+        if not st.checkbox("Cargar diagnóstico de rutas", value=False, key="load_storage_diagnostics"):
+            st.caption("El diagnóstico consulta el Volume. Ábralo solo si necesita revisar rutas o permisos.")
+            return
+        log_storage_diagnostics(input_dir, output_dir)
         st.caption(
             "Databricks Apps no monta `/Volumes` en el contenedor. Si el Volume está "
             "agregado como recurso, la app lo lee y escribe con la Files API. "
@@ -133,9 +136,14 @@ def _render_databricks_execution(real_dir: Path, output_dir: Path, config: dict)
             "La app no ve `/Volumes` como disco local. Descarga los documentos a una "
             "caché temporal, ejecuta el motor y vuelve a subir las evidencias al Volume."
         )
+        if st.button("Actualizar desde Volume"):
+            st.session_state["force_volume_sync"] = True
+            st.session_state["volume_cache_ready"] = False
+            st.rerun()
 
-    input_ok, input_message = check_input_access(volume_input)
-    output_ok, output_message = check_output_access(volume_output)
+    # Tras sincronizar, la caché local basta para validar lectura y escritura.
+    input_ok, input_message = check_input_access(real_dir if config.get("_uses_files_api") else volume_input)
+    output_ok, output_message = check_output_access(output_dir if config.get("_uses_files_api") else volume_output)
     if input_ok:
         st.success(f"Entrada: {input_message}")
     else:

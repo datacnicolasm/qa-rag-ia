@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -61,6 +62,11 @@ def latest_run(output_dir: Path) -> Path | None:
     if latest_path.exists():
         try:
             payload = json.loads(latest_path.read_text(encoding="utf-8"))
+            run_id = str(payload.get("run_id") or "").strip()
+            if run_id:
+                local_candidate = output_dir / f"run_{run_id}"
+                if local_candidate.exists():
+                    return local_candidate
             candidate = Path(payload.get("path", ""))
             if candidate.exists():
                 return candidate
@@ -176,34 +182,46 @@ def findings_table(frame: pd.DataFrame, key: str) -> None:
             st.caption(f"Fila seleccionada: `{selected.get('check_id', '')}`")
 
 
-def render_run_selector(output_dir: Path) -> tuple[dict | None, Path | None]:
+def render_run_selector(
+    output_dir: Path,
+    ensure_run: Callable[[str], None] | None = None,
+) -> tuple[dict | None, Path | None]:
     """Dibuja el selector de corrida y el estado de la última ejecución.
 
     Recibe la carpeta de evidencias. Devuelve el reporte y la carpeta seleccionados,
     o `(None, None)` si todavía no hay corridas.
+    `ensure_run` descarga una corrida remota solo cuando hace falta mostrarla.
     """
     runs = list_runs(output_dir)
     latest = latest_run(output_dir)
     default_run = latest.name if latest else (runs[0].name if runs else None)
+    run_names = [path.name for path in runs]
+    if default_run and st.session_state.get("selected_run") not in run_names:
+        st.session_state["selected_run"] = default_run
 
     col_a, col_b = st.columns([2, 1])
     with col_a:
         selected_name = st.selectbox(
             "Corrida",
-            options=[path.name for path in runs],
-            index=0 if runs and default_run in [path.name for path in runs] else None,
+            options=run_names,
+            key="selected_run",
             placeholder="No hay corridas todavía",
         )
     with col_b:
-        if latest and (latest / "report.json").exists():
-            latest_report = load_report(latest)
-            if latest_report:
-                st.markdown(
-                    "Última corrida: " + status_badge(str(latest_report["summary"]["estado_global"])),
-                    unsafe_allow_html=True,
-                )
+        if latest:
+            if ensure_run:
+                ensure_run(latest.name)
+            if (latest / "report.json").exists():
+                latest_report = load_report(latest)
+                if latest_report:
+                    st.markdown(
+                        "Última corrida: " + status_badge(str(latest_report["summary"]["estado_global"])),
+                        unsafe_allow_html=True,
+                    )
 
     if not selected_name:
         return None, None
+    if ensure_run:
+        ensure_run(selected_name)
     run_dir = output_dir / selected_name
     return load_report(run_dir), run_dir

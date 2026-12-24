@@ -8,13 +8,29 @@ from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Protocol
+from typing import Any, Iterator, Protocol, TypeVar
 
 
 LOGGER = logging.getLogger("qa_rag.storage")
 VOLUMES_PREFIX = "/Volumes/"
+MAX_IO_WORKERS = 8
+T = TypeVar("T")
+R = TypeVar("R")
+
+
+def _map_parallel(func: Callable[[T], R], items: Sequence[T]) -> list[R]:
+    """Ejecuta `func` sobre `items` en paralelo y conserva el orden de entrada."""
+    if not items:
+        return []
+    if len(items) == 1:
+        return [func(items[0])]
+    workers = min(MAX_IO_WORKERS, len(items))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(func, items))
 
 
 class UcVolumeError(RuntimeError):
@@ -163,11 +179,14 @@ class UcFilesClient:
         pending = [normalize_volume_path(path)]
         found: list[VolumeEntry] = []
         while pending:
-            current = pending.pop()
-            for entry in self.list_directory(current):
-                found.append(entry)
-                if entry.is_directory:
-                    pending.append(entry.path)
+            current_batch = pending
+            pending = []
+            listed = _map_parallel(self.list_directory, current_batch)
+            for entries in listed:
+                for entry in entries:
+                    found.append(entry)
+                    if entry.is_directory:
+                        pending.append(entry.path)
         found.sort(key=lambda entry: entry.path.lower())
         return found
 
