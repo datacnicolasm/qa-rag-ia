@@ -14,6 +14,11 @@ from src.models import (
 
 
 def validate_governance(document: ParsedDocument, config: dict) -> list[Finding]:
+    """Evalúa la frescura de un documento.
+
+    Recibe el documento parseado y la configuración.
+    Devuelve hallazgos `GOV_FRESHNESS`; una lista vacía si el parseo falló.
+    """
     findings: list[Finding] = []
     if not document.parse_ok:
         return findings

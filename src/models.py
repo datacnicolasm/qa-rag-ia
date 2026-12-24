@@ -23,6 +23,8 @@ BLOCK_DISCOVERY = "descubrimiento"
 
 @dataclass
 class FileCandidate:
+    """Archivo descubierto en la carpeta de entrada, soportado u omitido."""
+
     path: str
     relative_path: str
     extension: str
@@ -35,6 +37,8 @@ class FileCandidate:
 
 @dataclass
 class ParsedDocument:
+    """Documento parseado con texto extraído, metadatos y estado de lectura."""
+
     relative_path: str
     absolute_path: str
     format: str
@@ -53,6 +57,7 @@ class ParsedDocument:
     mtime: float | None = None
 
     def to_summary_dict(self) -> dict[str, Any]:
+        """Serializa el documento para `report.json`, sin el texto completo."""
         return {
             "ruta": self.relative_path,
             "formato": self.format,
@@ -72,6 +77,8 @@ class ParsedDocument:
 
 @dataclass
 class Finding:
+    """Hallazgo de una prueba sobre un archivo o sobre la corrida."""
+
     check_id: str
     bloque: str
     severidad: str
@@ -81,11 +88,14 @@ class Finding:
     evidencia_redactada: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        """Serializa el hallazgo a un diccionario plano."""
         return asdict(self)
 
 
 @dataclass
 class ChunkRecord:
+    """Fragmento simulado de un documento para evaluar el chunking."""
+
     doc_id: str
     chunk_id: str
     texto: str
@@ -97,6 +107,7 @@ class ChunkRecord:
     truncado: bool = False
 
     def to_metrics_dict(self, preview_chars: int = 160) -> dict[str, Any]:
+        """Serializa métricas del chunk con un preview recortado, sin el texto completo."""
         preview = (self.texto or "").replace("\n", " ").strip()
         if len(preview) > preview_chars:
             preview = preview[: preview_chars - 3] + "..."
@@ -115,6 +126,8 @@ class ChunkRecord:
 
 @dataclass
 class DocumentChunkStats:
+    """Métricas agregadas de chunking de un documento."""
+
     n_chunks: int = 0
     tokens_min: int = 0
     tokens_max: int = 0
@@ -125,11 +138,14 @@ class DocumentChunkStats:
     n_truncados: int = 0
 
     def to_dict(self) -> dict[str, Any]:
+        """Serializa las métricas de chunking."""
         return asdict(self)
 
 
 @dataclass
 class RunReport:
+    """Resultado completo de una corrida, listo para evidencias."""
+
     run_id: str
     started_at: str
     finished_at: str
@@ -151,4 +167,5 @@ class RunReport:
     skipped_files: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serializa el reporte de la corrida."""
         return asdict(self)

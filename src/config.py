@@ -87,6 +87,10 @@ def _require_number(section: dict[str, Any], key: str, minimum: float | None = N
 
 
 def validate_config(config: dict[str, Any]) -> None:
+    """Valida secciones y umbrales de la configuración.
+
+    Recibe el mapa ya fusionado con defaults. Lanza `ConfigError` si hay un valor inválido.
+    """
     if not isinstance(config.get("paths"), dict):
         raise ConfigError("Falta la sección 'paths' en la configuración.")
     if not isinstance(config.get("discovery"), dict):
@@ -123,7 +127,12 @@ def validate_config(config: dict[str, Any]) -> None:
     if chunking.get("token_estimator") not in {"auto", "tiktoken", "heuristic"}:
         raise ConfigError("chunking.token_estimator debe ser auto, tiktoken o heuristic.")
 
+
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Carga `config.yaml`, aplica defaults y variables de entorno.
+
+    Recibe la ruta opcional del YAML. Devuelve el mapa de configuración validado.
+    """
     config_path = Path(path) if path else Path("config.yaml")
     if not config_path.exists():
         raise ConfigError(f"No se encontró el archivo de configuración: {config_path}")
@@ -135,6 +144,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         raise ConfigError("La configuración raíz debe ser un mapa YAML.")
     config = _deep_merge(DEFAULT_CONFIG, raw)
 
+    # En Databricks Apps, INPUT_DIR y OUTPUT_DIR apuntan a volúmenes de Unity Catalog.
     if os.getenv("INPUT_DIR"):
         config["paths"]["input_dir"] = os.getenv("INPUT_DIR")
     if os.getenv("OUTPUT_DIR"):

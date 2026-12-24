@@ -19,6 +19,10 @@ def _matches_ignore(name: str, patterns: list[str]) -> bool:
 
 
 def discover_files(input_dir: str | Path, config: dict) -> tuple[list[FileCandidate], list[FileCandidate]]:
+    """Descubre documentos soportados y omitidos en la carpeta de entrada.
+
+    Recibe la carpeta y la configuración. Devuelve `(soportados, omitidos)` ordenados.
+    """
     root = Path(input_dir)
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"La carpeta de entrada no existe: {root}")

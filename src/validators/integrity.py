@@ -101,12 +101,8 @@ def _is_numeric_header(value: str) -> bool:
         return False
 
 
-def _validate_excel(document: ParsedDocument, config: dict) -> list[Finding]:
-    findings: list[Finding] = []
-    integrity = config["integrity"]
-    error_tokens = [token.upper() for token in integrity["xlsx_formula_errors"]]
-    sheets = document.structure.get("sheets") or []
-
+def _excel_formula_hits(sheets: list[dict], error_tokens: list[str]) -> list[str]:
+    """Recolecta celdas con errores de fórmula configurados."""
     formula_hits: list[str] = []
     for sheet in sheets:
         for item in sheet.get("formula_errors") or []:
@@ -115,54 +111,76 @@ def _validate_excel(document: ParsedDocument, config: dict) -> list[Finding]:
             haystack = f"{value} {formula}"
             if any(token in haystack for token in error_tokens) or value in error_tokens:
                 formula_hits.append(f"{sheet['name']}!{item.get('cell')}={item.get('value') or item.get('formula')}")
-        if sheet.get("empty"):
-            findings.append(
-                _finding(
-                    "XLS_EMPTY_SHEET",
-                    SEVERITY_WARN,
-                    document,
-                    f"La hoja '{sheet['name']}' está vacía.",
-                )
-            )
-        used = max(int(sheet.get("used_cells") or 1), 1)
-        merged_ratio = float(sheet.get("merged_cells") or 0) / used
-        if merged_ratio > float(integrity["xlsx_max_merged_ratio"]):
-            findings.append(
-                _finding(
-                    "XLS_MERGED_CELLS",
-                    SEVERITY_WARN,
-                    document,
-                    f"La hoja '{sheet['name']}' supera el umbral de celdas combinadas.",
-                    detalle=f"ratio={merged_ratio:.3f}",
-                )
-            )
-        if integrity.get("xlsx_require_header_row"):
-            header = [str(cell).strip() for cell in (sheet.get("header") or [])]
-            if sheet.get("empty"):
-                continue
-            if not header or not any(header):
-                findings.append(
-                    _finding(
-                        "XLS_HEADERS",
-                        SEVERITY_WARN,
-                        document,
-                        f"La hoja '{sheet['name']}' no tiene encabezados en la primera fila.",
-                    )
-                )
-            else:
-                empty_ratio = sum(1 for cell in header if not cell) / max(len(header), 1)
-                numeric_ratio = sum(1 for cell in header if _is_numeric_header(cell)) / max(len(header), 1)
-                if empty_ratio > float(integrity["xlsx_empty_header_cell_ratio_warn"]) or numeric_ratio >= 0.5:
-                    findings.append(
-                        _finding(
-                            "XLS_HEADERS",
-                            SEVERITY_WARN,
-                            document,
-                            f"La hoja '{sheet['name']}' no tiene encabezados claros en la primera fila.",
-                            detalle=f"vacios={empty_ratio:.2f}; numericos={numeric_ratio:.2f}",
-                        )
-                    )
+    return formula_hits
 
+
+def _excel_header_findings(document: ParsedDocument, sheet: dict, integrity: dict) -> list[Finding]:
+    """Evalúa si la primera fila de una hoja parece un encabezado claro."""
+    if not integrity.get("xlsx_require_header_row") or sheet.get("empty"):
+        return []
+    header = [str(cell).strip() for cell in (sheet.get("header") or [])]
+    if not header or not any(header):
+        return [
+            _finding(
+                "XLS_HEADERS",
+                SEVERITY_WARN,
+                document,
+                f"La hoja '{sheet['name']}' no tiene encabezados en la primera fila.",
+            )
+        ]
+    empty_ratio = sum(1 for cell in header if not cell) / max(len(header), 1)
+    numeric_ratio = sum(1 for cell in header if _is_numeric_header(cell)) / max(len(header), 1)
+    if empty_ratio > float(integrity["xlsx_empty_header_cell_ratio_warn"]) or numeric_ratio >= 0.5:
+        return [
+            _finding(
+                "XLS_HEADERS",
+                SEVERITY_WARN,
+                document,
+                f"La hoja '{sheet['name']}' no tiene encabezados claros en la primera fila.",
+                detalle=f"vacios={empty_ratio:.2f}; numericos={numeric_ratio:.2f}",
+            )
+        ]
+    return []
+
+
+def _excel_sheet_findings(document: ParsedDocument, sheet: dict, integrity: dict) -> list[Finding]:
+    """Revisa hojas vacías, celdas combinadas y encabezados de una hoja."""
+    findings: list[Finding] = []
+    if sheet.get("empty"):
+        findings.append(
+            _finding(
+                "XLS_EMPTY_SHEET",
+                SEVERITY_WARN,
+                document,
+                f"La hoja '{sheet['name']}' está vacía.",
+            )
+        )
+    used = max(int(sheet.get("used_cells") or 1), 1)
+    merged_ratio = float(sheet.get("merged_cells") or 0) / used
+    if merged_ratio > float(integrity["xlsx_max_merged_ratio"]):
+        findings.append(
+            _finding(
+                "XLS_MERGED_CELLS",
+                SEVERITY_WARN,
+                document,
+                f"La hoja '{sheet['name']}' supera el umbral de celdas combinadas.",
+                detalle=f"ratio={merged_ratio:.3f}",
+            )
+        )
+    findings.extend(_excel_header_findings(document, sheet, integrity))
+    return findings
+
+
+def _validate_excel(document: ParsedDocument, config: dict) -> list[Finding]:
+    findings: list[Finding] = []
+    integrity = config["integrity"]
+    error_tokens = [token.upper() for token in integrity["xlsx_formula_errors"]]
+    sheets = document.structure.get("sheets") or []
+
+    for sheet in sheets:
+        findings.extend(_excel_sheet_findings(document, sheet, integrity))
+
+    formula_hits = _excel_formula_hits(sheets, error_tokens)
     if formula_hits:
         findings.append(
             _finding(
@@ -256,7 +274,8 @@ def _resolve_local_target(document: ParsedDocument, target: str, input_root: Pat
     return candidate
 
 
-def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path) -> list[Finding]:
+def _markdown_encoding_findings(document: ParsedDocument) -> list[Finding]:
+    """Reporta fallback de encoding y frontmatter YAML inválido."""
     findings: list[Finding] = []
     if document.encoding_fallback:
         findings.append(
@@ -277,13 +296,17 @@ def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path)
                 detalle=str(document.metadata.get("frontmatter_error")),
             )
         )
+    return findings
 
+
+def _markdown_heading_findings(document: ParsedDocument, config: dict) -> list[Finding]:
+    """Valida la jerarquía de encabezados Markdown."""
     skips = _heading_skips(
         document.structure.get("headings") or [],
         bool(config["integrity"].get("md_allow_heading_skip")),
     )
     if skips:
-        findings.append(
+        return [
             _finding(
                 "MD_HEADING_SKIP",
                 SEVERITY_WARN,
@@ -291,17 +314,19 @@ def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path)
                 "Hay saltos inválidos en la jerarquía de encabezados.",
                 detalle="; ".join(skips),
             )
+        ]
+    return [
+        _finding(
+            "MD_HEADING_SKIP",
+            SEVERITY_PASS,
+            document,
+            "La jerarquía de encabezados es consistente.",
         )
-    else:
-        findings.append(
-            _finding(
-                "MD_HEADING_SKIP",
-                SEVERITY_PASS,
-                document,
-                "La jerarquía de encabezados es consistente.",
-            )
-        )
+    ]
 
+
+def _markdown_html_findings(document: ParsedDocument) -> list[Finding]:
+    """Detecta etiquetas HTML huérfanas en el Markdown."""
     parser = _TagBalanceParser()
     try:
         parser.feed(document.structure.get("raw_text") or document.text or "")
@@ -310,7 +335,7 @@ def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path)
     except Exception as exc:  # noqa: BLE001
         leftovers = [str(exc)]
     if leftovers:
-        findings.append(
+        return [
             _finding(
                 "MD_ORPHAN_HTML",
                 SEVERITY_WARN,
@@ -318,17 +343,20 @@ def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path)
                 "Se detectaron etiquetas HTML huérfanas.",
                 detalle=", ".join(leftovers[:20]),
             )
+        ]
+    return [
+        _finding(
+            "MD_ORPHAN_HTML",
+            SEVERITY_PASS,
+            document,
+            "No hay etiquetas HTML huérfanas.",
         )
-    else:
-        findings.append(
-            _finding(
-                "MD_ORPHAN_HTML",
-                SEVERITY_PASS,
-                document,
-                "No hay etiquetas HTML huérfanas.",
-            )
-        )
+    ]
 
+
+def _markdown_link_findings(document: ParsedDocument, input_root: Path) -> list[Finding]:
+    """Valida enlaces locales y cuenta enlaces externos sin resolverlos."""
+    findings: list[Finding] = []
     broken: list[str] = []
     external = 0
     for link in document.structure.get("links") or []:
@@ -375,7 +403,21 @@ def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path)
     return findings
 
 
+def _validate_markdown(document: ParsedDocument, config: dict, input_root: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    findings.extend(_markdown_encoding_findings(document))
+    findings.extend(_markdown_heading_findings(document, config))
+    findings.extend(_markdown_html_findings(document))
+    findings.extend(_markdown_link_findings(document, input_root))
+    return findings
+
+
 def validate_integrity(document: ParsedDocument, config: dict, input_root: str | Path) -> list[Finding]:
+    """Ejecuta las pruebas de integridad y parsing de un documento.
+
+    Recibe el documento parseado, la configuración y la carpeta raíz de entrada.
+    Devuelve la lista de hallazgos de integridad.
+    """
     findings: list[Finding] = []
     root = Path(input_root)
 

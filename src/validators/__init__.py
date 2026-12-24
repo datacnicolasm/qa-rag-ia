@@ -1,5 +1,7 @@
 """Validadores de integridad, gobierno, PII y duplicados."""
 
+from __future__ import annotations
+
 from src.validators.duplicates import validate_duplicates
 from src.validators.governance import validate_governance
 from src.validators.integrity import validate_integrity

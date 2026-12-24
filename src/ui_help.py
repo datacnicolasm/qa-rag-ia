@@ -615,16 +615,25 @@ REQUIRED_CHECK_FIELDS = (
 
 
 def catalog_ids() -> set[str]:
+    """Devuelve los IDs de prueba documentados en el catálogo de Ayuda."""
     return set(CHECKS_BY_ID)
 
 
 def get_check(check_id: str | None) -> dict[str, Any] | None:
+    """Busca la ficha de una prueba por su `check_id`.
+
+    Recibe el ID o `None`. Devuelve el diccionario de la prueba o `None`.
+    """
     if not check_id:
         return None
     return CHECKS_BY_ID.get(check_id)
 
 
 def get_glossary_term(term_id: str | None) -> dict[str, Any] | None:
+    """Busca un indicador del glosario por ID, nombre o alias.
+
+    Recibe el término o `None`. Devuelve la ficha o `None`.
+    """
     if not term_id:
         return None
     if term_id in GLOSSARY_BY_ID:
@@ -638,6 +647,10 @@ def get_glossary_term(term_id: str | None) -> dict[str, Any] | None:
 
 
 def help_block_for(bloque_or_check: str | None) -> str | None:
+    """Resuelve el bloque de Ayuda a partir de un bloque o de un `check_id`.
+
+    Recibe el bloque, el ID o `None`. Devuelve el bloque de Ayuda o `None`.
+    """
     if not bloque_or_check:
         return None
     if bloque_or_check in {BLOCK_INTEGRITY, BLOCK_GOVERNANCE, BLOCK_CHUNKING}:
@@ -651,10 +664,15 @@ def help_block_for(bloque_or_check: str | None) -> str | None:
 
 
 def block_for(check_id: str | None) -> str | None:
+    """Devuelve el bloque de Ayuda asociado a un `check_id`."""
     return help_block_for(check_id)
 
 
 def threshold_for(check_id: str, config: dict[str, Any]) -> str:
+    """Devuelve el texto de umbral actual de una prueba.
+
+    Recibe el `check_id` y la configuración. Devuelve el umbral documentado.
+    """
     check = get_check(check_id)
     if check is None:
         return "No hay umbral documentado para este ID."
@@ -667,6 +685,10 @@ def _matches(query: str, *parts: Any) -> bool:
 
 
 def filter_checks(query: str, config: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Filtra el catálogo de pruebas por texto libre.
+
+    Recibe la consulta y la configuración opcional. Devuelve las fichas coincidentes.
+    """
     needle = (query or "").strip().lower()
     if not needle:
         return [dict(item) for item in CHECKS]
@@ -688,6 +710,10 @@ def filter_checks(query: str, config: dict[str, Any] | None = None) -> list[dict
 
 
 def filter_glossary(query: str) -> list[dict[str, Any]]:
+    """Filtra el glosario de indicadores por texto libre.
+
+    Recibe la consulta. Devuelve las fichas coincidentes.
+    """
     needle = (query or "").strip().lower()
     if not needle:
         return [dict(item) for item in GLOSSARY]

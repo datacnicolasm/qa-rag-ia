@@ -11,6 +11,10 @@ ZIP_MAGIC = b"PK"
 
 
 def sha256_file(path: Path) -> str:
+    """Calcula el SHA-256 de un archivo.
+
+    Recibe la ruta. Devuelve el digest hexadecimal.
+    """
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(65536), b""):
@@ -19,5 +23,9 @@ def sha256_file(path: Path) -> str:
 
 
 def read_magic(path: Path, size: int = 8) -> bytes:
+    """Lee los primeros bytes de un archivo para identificar el formato.
+
+    Recibe la ruta y cuántos bytes leer. Devuelve esos bytes.
+    """
     with path.open("rb") as handle:
         return handle.read(size)

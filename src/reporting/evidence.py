@@ -49,6 +49,7 @@ def build_summary_rows(
     summary: dict[str, Any],
     chunk_stats: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    """Arma las filas de `resumen.csv` a partir de documentos, hallazgos y métricas."""
     findings_by_file: dict[str, list[Finding]] = {}
     for finding in findings:
         findings_by_file.setdefault(finding.archivo, []).append(finding)
@@ -87,6 +88,7 @@ CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
 
 
 def _sanitize_csv_value(value: Any) -> Any:
+    """Evita inyección de fórmulas al abrir el CSV en Excel."""
     if not isinstance(value, str):
         return value
     stripped = value.lstrip()
@@ -96,6 +98,7 @@ def _sanitize_csv_value(value: Any) -> Any:
 
 
 def _allocate_run_dir(root: Path, run_id: str) -> tuple[str, Path]:
+    """Crea una carpeta `run_*` única para no sobrescribir corridas previas."""
     candidate_id = run_id
     run_dir = root / f"run_{candidate_id}"
     if not run_dir.exists():
@@ -116,6 +119,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str] | None
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
+            # Prefija comilla si el valor parece una fórmula de Excel.
             writer.writerow({key: _sanitize_csv_value(row.get(key, "")) for key in fieldnames})
 
 
@@ -124,10 +128,9 @@ def _md_cell(value: Any) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
-def _markdown_report(report: RunReport, summary_rows: list[dict[str, Any]]) -> str:
-    chunking = report.chunking_global or {}
-    per_doc = chunking.get("por_documento") or {}
-    lines = [
+def _md_header(report: RunReport) -> list[str]:
+    """Arma la identificación y los totales de la corrida."""
+    return [
         f"# Reporte de calidad RAG — {report.run_id}",
         "",
         "Documento de evidencia para adjuntar o pegar en documentación interna.",
@@ -161,6 +164,12 @@ def _markdown_report(report: RunReport, summary_rows: list[dict[str, Any]]) -> s
         f"| WARN | {report.summary.get('WARN')} |",
         f"| FAIL | {report.summary.get('FAIL')} |",
         f"| INFO | {report.summary.get('INFO')} |",
+    ]
+
+
+def _md_file_status(summary_rows: list[dict[str, Any]]) -> list[str]:
+    """Arma la tabla de estado por archivo."""
+    lines = [
         "",
         "## Estado por archivo",
         "",
@@ -182,117 +191,139 @@ def _markdown_report(report: RunReport, summary_rows: list[dict[str, Any]]) -> s
             )
             + " |"
         )
+    return lines
 
-    lines.extend(
-        [
-            "",
-            "## Hallazgos",
-            "",
-            "| ID de prueba | Archivo | Estado | Hallazgo | Detalle |",
-            "| --- | --- | --- | --- | --- |",
-        ]
-    )
+
+def _md_findings(report: RunReport) -> list[str]:
+    """Arma la tabla de hallazgos FAIL y WARN."""
+    lines = [
+        "",
+        "## Hallazgos",
+        "",
+        "| ID de prueba | Archivo | Estado | Hallazgo | Detalle |",
+        "| --- | --- | --- | --- | --- |",
+    ]
     relevant = [item for item in report.findings if item.get("severidad") in {"FAIL", "WARN"}]
     if not relevant:
         lines.append("| — | — | PASS | No hay hallazgos FAIL ni WARN. |  |")
-    else:
-        for item in relevant:
-            lines.append(
-                "| "
-                + " | ".join(
-                    [
-                        _md_cell(item.get("check_id")),
-                        _md_cell(item.get("archivo")),
-                        _md_cell(item.get("severidad")),
-                        _md_cell(item.get("mensaje")),
-                        _md_cell(item.get("detalle") or item.get("evidencia_redactada") or ""),
-                    ]
-                )
-                + " |"
+        return lines
+    for item in relevant:
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    _md_cell(item.get("check_id")),
+                    _md_cell(item.get("archivo")),
+                    _md_cell(item.get("severidad")),
+                    _md_cell(item.get("mensaje")),
+                    _md_cell(item.get("detalle") or item.get("evidencia_redactada") or ""),
+                ]
             )
+            + " |"
+        )
+    return lines
 
-    lines.extend(
-        [
-            "",
-            "## Resumen de chunking",
-            "",
-            "| Indicador | Valor |",
-            "| --- | --- |",
-            f"| Total de chunks | {chunking.get('n_chunks', 0)} |",
-            f"| Tokens mínimo | {chunking.get('tokens_min', 0)} |",
-            f"| Tokens máximo | {chunking.get('tokens_max', 0)} |",
-            f"| Tokens promedio | {chunking.get('tokens_avg', 0)} |",
-            f"| Tokens p90 | {chunking.get('tokens_p90', 0)} |",
-            f"| Chunks huérfanos | {chunking.get('n_huerfanos', 0)} |",
-            f"| Chunks vacíos | {chunking.get('n_vacios', 0)} |",
-            f"| Chunks truncados | {chunking.get('n_truncados', 0)} |",
-            "",
-            "| Archivo | Chunks | Min | Max | Promedio | P90 | Huérfanos | Vacíos | Truncados |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-        ]
-    )
+
+def _md_chunking(report: RunReport) -> list[str]:
+    """Arma el resumen global y por documento de la simulación de chunking."""
+    chunking = report.chunking_global or {}
+    per_doc = chunking.get("por_documento") or {}
+    lines = [
+        "",
+        "## Resumen de chunking",
+        "",
+        "| Indicador | Valor |",
+        "| --- | --- |",
+        f"| Total de chunks | {chunking.get('n_chunks', 0)} |",
+        f"| Tokens mínimo | {chunking.get('tokens_min', 0)} |",
+        f"| Tokens máximo | {chunking.get('tokens_max', 0)} |",
+        f"| Tokens promedio | {chunking.get('tokens_avg', 0)} |",
+        f"| Tokens p90 | {chunking.get('tokens_p90', 0)} |",
+        f"| Chunks huérfanos | {chunking.get('n_huerfanos', 0)} |",
+        f"| Chunks vacíos | {chunking.get('n_vacios', 0)} |",
+        f"| Chunks truncados | {chunking.get('n_truncados', 0)} |",
+        "",
+        "| Archivo | Chunks | Min | Max | Promedio | P90 | Huérfanos | Vacíos | Truncados |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
     if not per_doc:
         lines.append("| — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |")
-    else:
-        for doc_id, stats in per_doc.items():
-            lines.append(
-                "| "
-                + " | ".join(
-                    [
-                        _md_cell(doc_id),
-                        _md_cell(stats.get("n_chunks", 0)),
-                        _md_cell(stats.get("tokens_min", 0)),
-                        _md_cell(stats.get("tokens_max", 0)),
-                        _md_cell(stats.get("tokens_avg", 0)),
-                        _md_cell(stats.get("tokens_p90", 0)),
-                        _md_cell(stats.get("n_huerfanos", 0)),
-                        _md_cell(stats.get("n_vacios", 0)),
-                        _md_cell(stats.get("n_truncados", 0)),
-                    ]
-                )
-                + " |"
+        return lines
+    for doc_id, stats in per_doc.items():
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    _md_cell(doc_id),
+                    _md_cell(stats.get("n_chunks", 0)),
+                    _md_cell(stats.get("tokens_min", 0)),
+                    _md_cell(stats.get("tokens_max", 0)),
+                    _md_cell(stats.get("tokens_avg", 0)),
+                    _md_cell(stats.get("tokens_p90", 0)),
+                    _md_cell(stats.get("n_huerfanos", 0)),
+                    _md_cell(stats.get("n_vacios", 0)),
+                    _md_cell(stats.get("n_truncados", 0)),
+                ]
             )
+            + " |"
+        )
+    return lines
 
-    lines.extend(["", "## Duplicados", ""])
+
+def _md_duplicates(report: RunReport) -> list[str]:
+    """Arma la sección de duplicados exactos y boilerplate."""
+    lines = ["", "## Duplicados", ""]
     hash_groups = report.duplicates.get("hash_groups") or []
     boilerplate = report.duplicates.get("boilerplate_groups") or []
     if not hash_groups and not boilerplate:
         lines.append("No se detectaron duplicados.")
-    else:
-        lines.extend(
-            [
-                "| Tipo | Archivos | Detalle |",
-                "| --- | --- | --- |",
-            ]
-        )
-        for group in hash_groups:
-            lines.append(
-                f"| Hash exacto | {_md_cell(', '.join(group['archivos']))} | `{_md_cell(group['sha256'][:12])}…` |"
-            )
-        for group in boilerplate:
-            lines.append(
-                f"| Párrafo repetido | {_md_cell(', '.join(group['archivos']))} | {_md_cell(group['preview'])} |"
-            )
-
-    config = report.config_snapshot
+        return lines
     lines.extend(
         [
-            "",
-            "## Umbrales usados",
-            "",
-            "| Umbral | Valor |",
-            "| --- | --- |",
-            f"| Frescura máxima (días) | {config.get('governance', {}).get('freshness_max_days')} |",
-            f"| Densidad mínima (chars/KB) | {config.get('integrity', {}).get('density_min_chars_per_kb')} |",
-            f"| Tamaño de chunk (tokens) | {config.get('chunking', {}).get('chunk_size_tokens')} |",
-            f"| Overlap (tokens) | {config.get('chunking', {}).get('chunk_overlap_tokens')} |",
-            "",
-            "## Nota de privacidad",
-            "",
-            "Los posibles datos personales o secretos se reportan enmascarados. El valor original no se escribe en estas evidencias.",
-            "",
+            "| Tipo | Archivos | Detalle |",
+            "| --- | --- | --- |",
         ]
     )
+    for group in hash_groups:
+        lines.append(
+            f"| Hash exacto | {_md_cell(', '.join(group['archivos']))} | `{_md_cell(group['sha256'][:12])}…` |"
+        )
+    for group in boilerplate:
+        lines.append(
+            f"| Párrafo repetido | {_md_cell(', '.join(group['archivos']))} | {_md_cell(group['preview'])} |"
+        )
+    return lines
+
+
+def _md_footer(report: RunReport) -> list[str]:
+    """Arma umbrales usados y la nota de privacidad."""
+    config = report.config_snapshot
+    return [
+        "",
+        "## Umbrales usados",
+        "",
+        "| Umbral | Valor |",
+        "| --- | --- |",
+        f"| Frescura máxima (días) | {config.get('governance', {}).get('freshness_max_days')} |",
+        f"| Densidad mínima (chars/KB) | {config.get('integrity', {}).get('density_min_chars_per_kb')} |",
+        f"| Tamaño de chunk (tokens) | {config.get('chunking', {}).get('chunk_size_tokens')} |",
+        f"| Overlap (tokens) | {config.get('chunking', {}).get('chunk_overlap_tokens')} |",
+        "",
+        "## Nota de privacidad",
+        "",
+        "Los posibles datos personales o secretos se reportan enmascarados. El valor original no se escribe en estas evidencias.",
+        "",
+    ]
+
+
+def _markdown_report(report: RunReport, summary_rows: list[dict[str, Any]]) -> str:
+    """Construye `reporte.md` concatenando las secciones de evidencia."""
+    lines = _md_header(report)
+    lines.extend(_md_file_status(summary_rows))
+    lines.extend(_md_findings(report))
+    lines.extend(_md_chunking(report))
+    lines.extend(_md_duplicates(report))
+    lines.extend(_md_footer(report))
     return "\n".join(lines)
 
 
@@ -304,6 +335,7 @@ def write_evidence(
     chunks: list[ChunkRecord],
     preview_chars: int = 160,
 ) -> Path:
+    """Escribe JSON, CSV, Markdown y snapshot de config en una carpeta `run_*` nueva."""
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     final_run_id, run_dir = _allocate_run_dir(root, report.run_id)

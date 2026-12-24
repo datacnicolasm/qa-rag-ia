@@ -11,6 +11,10 @@ from src.pipeline import PipelineError, run_pipeline
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Construye el parser de argumentos de la CLI.
+
+    Devuelve el `ArgumentParser` con `--input`, `--output` y `--config`.
+    """
     parser = argparse.ArgumentParser(
         description="Ejecuta en local pruebas determinísticas de calidad sobre una base de conocimiento RAG."
     )
@@ -20,7 +24,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_summary(report, run_dir: Path) -> None:
+    """Imprime el resumen de la corrida y la ruta de evidencias."""
+    summary = report.summary
+    print(f"Corrida: {report.run_id}")
+    print(f"Entrada: {report.input_dir}")
+    print(f"Archivos soportados: {report.n_files_supported}")
+    print(f"Estado global: {summary.get('estado_global')}")
+    print(
+        "Aprobado / Alerta / Rechazado: "
+        f"{summary.get('aprobado')} / {summary.get('alerta')} / {summary.get('rechazado')}"
+    )
+    print(
+        "PASS / WARN / FAIL / INFO: "
+        f"{summary.get('PASS')} / {summary.get('WARN')} / {summary.get('FAIL')} / {summary.get('INFO')}"
+    )
+    print(f"Evidencias: {run_dir}")
+    print(f"Reporte para copiar/pegar: {run_dir / 'reporte.md'}")
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Ejecuta el motor desde la línea de comandos.
+
+    Recibe argumentos opcionales; si son `None`, usa `sys.argv`.
+    Devuelve 0 si la corrida termina bien, o 1 si hay error de config o ejecución.
+    """
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config_path)
@@ -40,21 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error inesperado: {exc}", file=sys.stderr)
         return 1
 
-    summary = report.summary
-    print(f"Corrida: {report.run_id}")
-    print(f"Entrada: {report.input_dir}")
-    print(f"Archivos soportados: {report.n_files_supported}")
-    print(f"Estado global: {summary.get('estado_global')}")
-    print(
-        "Aprobado / Alerta / Rechazado: "
-        f"{summary.get('aprobado')} / {summary.get('alerta')} / {summary.get('rechazado')}"
-    )
-    print(
-        "PASS / WARN / FAIL / INFO: "
-        f"{summary.get('PASS')} / {summary.get('WARN')} / {summary.get('FAIL')} / {summary.get('INFO')}"
-    )
-    print(f"Evidencias: {run_dir}")
-    print(f"Reporte para copiar/pegar: {run_dir / 'reporte.md'}")
+    _print_summary(report, run_dir)
     return 0
 
 

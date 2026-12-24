@@ -33,6 +33,10 @@ def _percentile(values: list[int], percentile: float) -> float:
 
 
 def compute_chunk_stats(chunks: list[ChunkRecord]) -> DocumentChunkStats:
+    """Calcula métricas de tamaño y calidad de una lista de chunks.
+
+    Recibe los chunks de un documento. Devuelve `DocumentChunkStats`.
+    """
     if not chunks:
         return DocumentChunkStats()
     tokens = [chunk.n_tokens_aprox for chunk in chunks]
@@ -49,6 +53,10 @@ def compute_chunk_stats(chunks: list[ChunkRecord]) -> DocumentChunkStats:
 
 
 def aggregate_chunk_stats(stats_by_doc: dict[str, DocumentChunkStats], chunks: list[ChunkRecord]) -> dict:
+    """Agrega métricas globales y por documento de la simulación de chunking.
+
+    Recibe las estadísticas por documento y todos los chunks. Devuelve el payload serializable.
+    """
     global_stats = compute_chunk_stats(chunks)
     payload = global_stats.to_dict()
     payload["por_documento"] = {doc_id: stats.to_dict() for doc_id, stats in stats_by_doc.items()}
@@ -62,6 +70,11 @@ def validate_chunking(
     stats: DocumentChunkStats,
     config: dict,
 ) -> list[Finding]:
+    """Evalúa chunks vacíos, huérfanos y sobredimensionados.
+
+    Recibe el documento, sus chunks, las métricas y la configuración.
+    Devuelve los hallazgos `CHK_*`.
+    """
     findings: list[Finding] = []
     if not document.parse_ok:
         return findings

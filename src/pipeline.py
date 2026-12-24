@@ -34,33 +34,13 @@ class PipelineError(RuntimeError):
 
 
 def _now_iso() -> str:
+    """Devuelve la fecha y hora local en ISO-8601."""
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def run_pipeline(
-    input_dir: str | Path,
-    output_dir: str | Path,
-    config: dict[str, Any],
-) -> tuple[RunReport, Path]:
-    started = datetime.now().astimezone()
-    run_id = started.strftime("%Y%m%d_%H%M%S")
-    root = Path(input_dir)
-    if not root.exists() or not root.is_dir():
-        raise PipelineError(f"La carpeta de entrada no existe: {root}")
-
-    supported, skipped = discover_files(root, config)
-    if not supported:
-        raise PipelineError(
-            f"No hay documentos soportados en {root}. "
-            "En desarrollo use --input ejemplo_archivos."
-        )
-
-    estimate, estimator_name = resolve_token_estimator(config)
-    documents: list[ParsedDocument] = []
+def _skipped_findings(skipped: list) -> list[Finding]:
+    """Convierte archivos omitidos relevantes en hallazgos INFO de descubrimiento."""
     findings: list[Finding] = []
-    chunks: list[ChunkRecord] = []
-    stats_by_doc = {}
-
     for candidate in skipped:
         if candidate.skipped_reason == "ignorado":
             continue
@@ -74,26 +54,33 @@ def run_pipeline(
                 detalle=candidate.skipped_reason or "",
             )
         )
+    return findings
 
-    for candidate in supported:
-        document = parse_file(candidate)
-        documents.append(document)
-        findings.extend(validate_integrity(document, config, root))
-        findings.extend(validate_governance(document, config))
-        findings.extend(validate_pii(document, config))
-        doc_chunks = chunk_document(document, config, estimate)
-        stats = compute_chunk_stats(doc_chunks)
-        stats_by_doc[document.relative_path] = stats
-        findings.extend(validate_chunking(document, doc_chunks, stats, config))
-        chunks.extend(doc_chunks)
 
-    dup_findings, duplicates = validate_duplicates(documents, config)
-    findings.extend(dup_findings)
+def _evaluate_document(
+    candidate,
+    root: Path,
+    config: dict[str, Any],
+    estimate,
+) -> tuple[ParsedDocument, list[Finding], list[ChunkRecord], Any]:
+    """Parsea un documento y ejecuta integridad, gobierno, PII y chunking."""
+    document = parse_file(candidate)
+    findings: list[Finding] = []
+    findings.extend(validate_integrity(document, config, root))
+    findings.extend(validate_governance(document, config))
+    findings.extend(validate_pii(document, config))
+    doc_chunks = chunk_document(document, config, estimate)
+    stats = compute_chunk_stats(doc_chunks)
+    findings.extend(validate_chunking(document, doc_chunks, stats, config))
+    return document, findings, doc_chunks, stats
 
-    summary = score_run(documents, findings, config)
-    chunking_global = aggregate_chunk_stats(stats_by_doc, chunks)
-    finished = datetime.now().astimezone()
 
+def _documents_payload(
+    documents: list[ParsedDocument],
+    summary: dict[str, Any],
+    stats_by_doc: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Arma el resumen serializable de cada documento, sin filas crudas."""
     documents_payload = []
     for document in documents:
         payload = document.to_summary_dict()
@@ -114,7 +101,53 @@ def run_pipeline(
             ]
         payload["chunking"] = stats_by_doc[document.relative_path].to_dict()
         documents_payload.append(payload)
+    return documents_payload
 
+
+def run_pipeline(
+    input_dir: str | Path,
+    output_dir: str | Path,
+    config: dict[str, Any],
+) -> tuple[RunReport, Path]:
+    """Ejecuta el motor completo sobre una carpeta y escribe evidencias.
+
+    Recibe la carpeta de entrada, la de salida y la configuración.
+    Devuelve el reporte de la corrida y la ruta de la carpeta `evidencias/run_*`.
+    """
+    started = datetime.now().astimezone()
+    run_id = started.strftime("%Y%m%d_%H%M%S")
+    root = Path(input_dir)
+    if not root.exists() or not root.is_dir():
+        raise PipelineError(f"La carpeta de entrada no existe: {root}")
+
+    supported, skipped = discover_files(root, config)
+    if not supported:
+        raise PipelineError(
+            f"No hay documentos soportados en {root}. "
+            "En desarrollo use --input ejemplo_archivos."
+        )
+
+    estimate, estimator_name = resolve_token_estimator(config)
+    documents: list[ParsedDocument] = []
+    findings: list[Finding] = _skipped_findings(skipped)
+    chunks: list[ChunkRecord] = []
+    stats_by_doc = {}
+
+    for candidate in supported:
+        document, doc_findings, doc_chunks, stats = _evaluate_document(
+            candidate, root, config, estimate
+        )
+        documents.append(document)
+        findings.extend(doc_findings)
+        stats_by_doc[document.relative_path] = stats
+        chunks.extend(doc_chunks)
+
+    dup_findings, duplicates = validate_duplicates(documents, config)
+    findings.extend(dup_findings)
+
+    summary = score_run(documents, findings, config)
+    chunking_global = aggregate_chunk_stats(stats_by_doc, chunks)
+    finished = datetime.now().astimezone()
     snapshot = {key: value for key, value in config.items() if not str(key).startswith("_")}
     report = RunReport(
         run_id=run_id,
@@ -131,7 +164,7 @@ def run_pipeline(
         token_estimator=estimator_name,
         config_snapshot=snapshot,
         summary=summary,
-        documents=documents_payload,
+        documents=_documents_payload(documents, summary, stats_by_doc),
         findings=[finding.to_dict() for finding in findings],
         duplicates=duplicates,
         chunking_global=chunking_global,

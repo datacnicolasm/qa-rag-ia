@@ -14,6 +14,10 @@ from src.models import (
 
 
 def status_from_findings(findings: list[Finding], config: dict) -> str:
+    """Calcula Aprobado, Alerta o Rechazado a partir de las severidades.
+
+    Recibe los hallazgos y la configuración de scoring. Devuelve el estado.
+    """
     fail_set = set(config["scoring"]["fail_severities"])
     warn_set = set(config["scoring"]["warn_severities"])
     severities = {finding.severidad for finding in findings}
@@ -29,6 +33,11 @@ def score_run(
     findings: list[Finding],
     config: dict,
 ) -> dict:
+    """Arma el resumen de scoring de la corrida.
+
+    Recibe documentos, hallazgos y configuración.
+    Devuelve estado global, conteos y estado por archivo.
+    """
     by_file: dict[str, list[Finding]] = {}
     for finding in findings:
         by_file.setdefault(finding.archivo, []).append(finding)

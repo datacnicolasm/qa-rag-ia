@@ -16,6 +16,11 @@ def validate_duplicates(
     documents: list[ParsedDocument],
     config: dict,
 ) -> tuple[list[Finding], dict]:
+    """Detecta duplicados exactos por hash y párrafos repetidos entre documentos.
+
+    Recibe la lista de documentos y la configuración.
+    Devuelve los hallazgos y el reporte de grupos de duplicados.
+    """
     findings: list[Finding] = []
     by_hash: dict[str, list[str]] = defaultdict(list)
     for document in documents:

@@ -21,6 +21,10 @@ def _heuristic_tokens(text: str, heuristic: str) -> int:
 
 
 def resolve_token_estimator(config: dict) -> tuple[TokenEstimator, str]:
+    """Elige el estimador de tokens según la configuración.
+
+    Recibe el mapa de config. Devuelve la función de estimación y su nombre.
+    """
     chunking = config["chunking"]
     heuristic = chunking.get("heuristic", "chars_div_4")
     mode = chunking.get("token_estimator", "auto")
@@ -221,11 +225,98 @@ def _excel_units(document: ParsedDocument) -> list[tuple[str, str, bool]]:
     return units
 
 
+def _excel_chunk(
+    doc_id: str,
+    index: int,
+    text: str,
+    origin: str,
+    tokens: int,
+    min_tokens: int,
+    truncated: bool,
+    orphan_requires_text: bool = True,
+) -> ChunkRecord:
+    """Arma un chunk de Excel a partir de una o más filas."""
+    if orphan_requires_text:
+        orphan = bool(text.strip()) and tokens < min_tokens
+    else:
+        orphan = tokens < min_tokens
+    return ChunkRecord(
+        doc_id=doc_id,
+        chunk_id=f"{doc_id}::{index:04d}",
+        texto=text,
+        n_chars=len(text),
+        n_tokens_aprox=tokens,
+        origen=origin,
+        huerfano=orphan,
+        vacio=not text.strip(),
+        truncado=truncated,
+    )
+
+
+def _pack_excel_rows(
+    units: list[tuple[str, str, bool]],
+    doc_id: str,
+    max_tokens: int,
+    min_tokens: int,
+    estimate: TokenEstimator,
+) -> list[ChunkRecord]:
+    """Empaqueta filas de Excel sin partirlas; una fila grande se marca truncada."""
+    chunks: list[ChunkRecord] = []
+    buffer = ""
+    origin = "fila"
+    truncated = False
+    for text, unit_origin, _forced in units:
+        row_tokens = estimate(text)
+        row_truncated = row_tokens > max_tokens
+        if not buffer:
+            buffer = text
+            origin = unit_origin
+            truncated = row_truncated
+            if row_truncated:
+                chunks.append(
+                    _excel_chunk(
+                        doc_id,
+                        len(chunks) + 1,
+                        buffer,
+                        origin,
+                        row_tokens,
+                        min_tokens,
+                        True,
+                        orphan_requires_text=False,
+                    )
+                )
+                buffer = ""
+                truncated = False
+            continue
+        candidate = f"{buffer}\n{text}"
+        if estimate(candidate) <= max_tokens and not row_truncated:
+            buffer = candidate
+        else:
+            tokens = estimate(buffer)
+            chunks.append(
+                _excel_chunk(doc_id, len(chunks) + 1, buffer, origin, tokens, min_tokens, truncated)
+            )
+            buffer = text
+            origin = unit_origin
+            truncated = row_truncated
+    if buffer:
+        tokens = estimate(buffer)
+        chunks.append(
+            _excel_chunk(doc_id, len(chunks) + 1, buffer, origin, tokens, min_tokens, truncated)
+        )
+    return chunks
+
+
 def chunk_document(
     document: ParsedDocument,
     config: dict,
     estimate: TokenEstimator,
 ) -> list[ChunkRecord]:
+    """Simula el chunking de un documento parseado.
+
+    Recibe el documento, la configuración y el estimador de tokens.
+    Devuelve la lista de chunks; si el parseo falló, devuelve una lista vacía.
+    """
     if not document.parse_ok:
         return []
     chunking = config["chunking"]
@@ -244,70 +335,6 @@ def chunk_document(
 
     # Excel: no partir filas; si una fila excede el tamaño, se marca truncado pero se conserva.
     if document.format in {"xlsx", "xls"}:
-        chunks: list[ChunkRecord] = []
-        buffer = ""
-        origin = "fila"
-        truncated = False
-        for text, unit_origin, _forced in units:
-            row_tokens = estimate(text)
-            row_truncated = row_tokens > max_tokens
-            if not buffer:
-                buffer = text
-                origin = unit_origin
-                truncated = row_truncated
-                if row_truncated:
-                    chunks.append(
-                        ChunkRecord(
-                            doc_id=document.relative_path,
-                            chunk_id=f"{document.relative_path}::{len(chunks) + 1:04d}",
-                            texto=buffer,
-                            n_chars=len(buffer),
-                            n_tokens_aprox=row_tokens,
-                            origen=origin,
-                            huerfano=row_tokens < min_tokens,
-                            vacio=not buffer.strip(),
-                            truncado=True,
-                        )
-                    )
-                    buffer = ""
-                    truncated = False
-                continue
-            candidate = f"{buffer}\n{text}"
-            if estimate(candidate) <= max_tokens and not row_truncated:
-                buffer = candidate
-            else:
-                tokens = estimate(buffer)
-                chunks.append(
-                    ChunkRecord(
-                        doc_id=document.relative_path,
-                        chunk_id=f"{document.relative_path}::{len(chunks) + 1:04d}",
-                        texto=buffer,
-                        n_chars=len(buffer),
-                        n_tokens_aprox=tokens,
-                        origen=origin,
-                        huerfano=bool(buffer.strip()) and tokens < min_tokens,
-                        vacio=not buffer.strip(),
-                        truncado=truncated,
-                    )
-                )
-                buffer = text
-                origin = unit_origin
-                truncated = row_truncated
-        if buffer:
-            tokens = estimate(buffer)
-            chunks.append(
-                ChunkRecord(
-                    doc_id=document.relative_path,
-                    chunk_id=f"{document.relative_path}::{len(chunks) + 1:04d}",
-                    texto=buffer,
-                    n_chars=len(buffer),
-                    n_tokens_aprox=tokens,
-                    origen=origin,
-                    huerfano=bool(buffer.strip()) and tokens < min_tokens,
-                    vacio=not buffer.strip(),
-                    truncado=truncated,
-                )
-            )
-        return chunks
+        return _pack_excel_rows(units, document.relative_path, max_tokens, min_tokens, estimate)
 
     return _pack_units(units, document.relative_path, max_tokens, overlap, min_tokens, estimate)

@@ -28,7 +28,12 @@ def _json_safe(value):
 
 
 def decode_markdown(raw: bytes) -> tuple[str, str, bool]:
+    """Decodifica un Markdown probando UTF-8 y encodings de respaldo.
+
+    Recibe los bytes del archivo. Devuelve el texto, el encoding usado y si hubo fallback.
+    """
     last_error: Exception | None = None
+    # Si UTF-8 falla, se prueban utf-8-sig, cp1252 y latin-1 y se marca fallback.
     for encoding in ENCODINGS:
         try:
             text = raw.decode(encoding)
@@ -105,6 +110,11 @@ def _extract_paragraphs(text: str) -> list[str]:
 
 
 def parse_markdown(path: Path, candidate: FileCandidate, digest: str) -> ParsedDocument:
+    """Parsea un archivo Markdown.
+
+    Recibe la ruta, el candidato descubierto y el hash SHA-256.
+    Devuelve un `ParsedDocument` con frontmatter, encabezados, enlaces y texto.
+    """
     raw = path.read_bytes()
     try:
         text, encoding, fallback = decode_markdown(raw)

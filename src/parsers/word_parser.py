@@ -61,6 +61,11 @@ def _core_metadata(document: Any) -> dict[str, Any]:
 
 
 def parse_word(path: Path, candidate: FileCandidate, digest: str) -> ParsedDocument:
+    """Parsea un documento Word .docx.
+
+    Recibe la ruta, el candidato descubierto y el hash SHA-256.
+    Devuelve un `ParsedDocument` con párrafos, tablas y metadatos.
+    """
     magic = read_magic(path)
     if magic.startswith(OLE_MAGIC) and not magic.startswith(ZIP_MAGIC):
         return _password_document(candidate, digest)

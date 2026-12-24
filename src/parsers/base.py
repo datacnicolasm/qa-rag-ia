@@ -18,6 +18,11 @@ def failed_document(
     password_protected: bool = False,
     sha256: str = "",
 ) -> ParsedDocument:
+    """Construye un documento fallido con código y mensaje de error.
+
+    Recibe el candidato, el código, el mensaje, si está protegido y el hash opcional.
+    Devuelve un `ParsedDocument` con `parse_ok=False`.
+    """
     suffix = candidate.extension.lstrip(".")
     return ParsedDocument(
         relative_path=candidate.relative_path,
@@ -36,6 +41,10 @@ def failed_document(
 
 
 def parse_file(candidate: FileCandidate) -> ParsedDocument:
+    """Parsea un archivo según su extensión.
+
+    Recibe el candidato descubierto. Devuelve el documento parseado o uno fallido.
+    """
     path = Path(candidate.path)
     try:
         digest = sha256_file(path)
