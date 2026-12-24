@@ -13,6 +13,7 @@ __pycache__/
 # Secretos
 .env
 .env.*
+!.env.example
 *.pem
 credentials.json
 .streamlit/secrets.toml

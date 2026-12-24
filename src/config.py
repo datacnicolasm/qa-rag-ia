@@ -63,6 +63,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 }
 
+VALID_APP_ENVS = {"local", "databricks"}
+VOLUMES_PREFIX = "/Volumes/"
+
 
 class ConfigError(ValueError):
     """Error de configuración controlado."""
@@ -84,6 +87,90 @@ def _require_number(section: dict[str, Any], key: str, minimum: float | None = N
         raise ConfigError(f"El umbral '{key}' debe ser numérico.")
     if minimum is not None and value < minimum:
         raise ConfigError(f"El umbral '{key}' debe ser >= {minimum}.")
+
+
+def _strip_env_value(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
+
+
+def _load_dotenv(path: Path) -> None:
+    """Carga un archivo `.env` sin pisar variables que ya existan en el sistema.
+
+    Recibe la ruta del archivo. Si no existe, no hace nada.
+    """
+    if not path.is_file():
+        return
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ConfigError(f"No se pudo leer el archivo .env: {exc}") from exc
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, raw_value = stripped.partition("=")
+        name = key.strip()
+        if not name or name in os.environ:
+            continue
+        os.environ[name] = _strip_env_value(raw_value)
+
+
+def _normalized_app_env(config: dict[str, Any] | None = None) -> str:
+    if config:
+        stored = str(config.get("_app_env") or "").strip().lower()
+        if stored:
+            return stored
+    return (os.getenv("APP_ENV") or "").strip().lower()
+
+
+def _detect_databricks_runtime(input_dir: str | None = None) -> bool:
+    if os.getenv("DATABRICKS_RUNTIME_VERSION") or os.getenv("DATABRICKS_HOST"):
+        return True
+    candidate = input_dir if input_dir is not None else (os.getenv("INPUT_DIR") or "")
+    return str(candidate).startswith(VOLUMES_PREFIX)
+
+
+def _should_load_dotenv() -> bool:
+    """Indica si corresponde leer `.env`. En Databricks Apps las rutas salen de `app.yaml`."""
+    app_env = (os.getenv("APP_ENV") or "").strip().lower()
+    if app_env == "databricks":
+        return False
+    if app_env == "local":
+        return True
+    return not _detect_databricks_runtime()
+
+
+def is_databricks_env(config: dict[str, Any] | None = None) -> bool:
+    """Determina si la aplicación corre en Databricks Apps.
+
+    Recibe la configuración opcional. Si `APP_ENV` está definido, respeta ese valor;
+    si no, detecta Databricks por variables de runtime o por `INPUT_DIR` en `/Volumes/`.
+    """
+    app_env = _normalized_app_env(config)
+    if app_env == "databricks":
+        return True
+    if app_env == "local":
+        return False
+    input_dir = None
+    if config:
+        input_dir = str((config.get("paths") or {}).get("input_dir") or "")
+    return _detect_databricks_runtime(input_dir)
+
+
+def resolve_app_path(value: str | Path, root: str | Path) -> Path:
+    """Resuelve una ruta de configuración respecto a la raíz del proyecto.
+
+    Recibe la ruta configurada y la raíz. Las rutas absolutas, como `/Volumes/...`,
+    se devuelven sin modificar; las relativas se unen a la raíz.
+    """
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    return Path(root) / path
 
 
 def validate_config(config: dict[str, Any]) -> None:
@@ -136,6 +223,15 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     config_path = Path(path) if path else Path("config.yaml")
     if not config_path.exists():
         raise ConfigError(f"No se encontró el archivo de configuración: {config_path}")
+
+    # En local se admite `.env`. En Databricks Apps, INPUT_DIR y OUTPUT_DIR salen de app.yaml.
+    if _should_load_dotenv():
+        _load_dotenv(config_path.resolve().parent / ".env")
+
+    app_env = (os.getenv("APP_ENV") or "").strip().lower()
+    if app_env and app_env not in VALID_APP_ENVS:
+        raise ConfigError("APP_ENV debe ser local o databricks.")
+
     try:
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
@@ -144,12 +240,17 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         raise ConfigError("La configuración raíz debe ser un mapa YAML.")
     config = _deep_merge(DEFAULT_CONFIG, raw)
 
-    # En Databricks Apps, INPUT_DIR y OUTPUT_DIR apuntan a volúmenes de Unity Catalog.
-    if os.getenv("INPUT_DIR"):
-        config["paths"]["input_dir"] = os.getenv("INPUT_DIR")
-    if os.getenv("OUTPUT_DIR"):
-        config["paths"]["output_dir"] = os.getenv("OUTPUT_DIR")
+    # Si app.yaml o el entorno definen INPUT_DIR y OUTPUT_DIR, reemplazan config.yaml.
+    input_dir = os.getenv("INPUT_DIR")
+    output_dir = os.getenv("OUTPUT_DIR")
+    if input_dir:
+        config["paths"]["input_dir"] = input_dir
+    if output_dir:
+        config["paths"]["output_dir"] = output_dir
 
     validate_config(config)
     config["_config_path"] = str(config_path.resolve())
+    config["_app_env"] = app_env
+    config["_input_dir_from_env"] = bool(input_dir)
+    config["_output_dir_from_env"] = bool(output_dir)
     return config

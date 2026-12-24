@@ -1,6 +1,7 @@
 command: ["streamlit", "run", "app.py"]
+
 env:
   - name: INPUT_DIR
-    value: "/Volumes/metadata_pt/gob_app_monitoreo/pruebas-rag/archivos"
+    value: "/Volumes/dbw_mlops_pt/rag-qa/app-rag-qa/archivos"
   - name: OUTPUT_DIR
-    value: "/Volumes/metadata_pt/gob_app_monitoreo/pruebas-rag/evidencias"
+    value: "/Volumes/dbw_mlops_pt/rag-qa/app-rag-qa/evidencias"

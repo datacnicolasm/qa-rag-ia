@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from src.config import ConfigError, load_config
+from src.config import ConfigError, load_config, resolve_app_path
 from src.ui.ayuda import render_help
 from src.ui.chunking import render_chunking
 from src.ui.components import HELP_SECTION, NAV_SECTIONS, init_nav_state, render_run_selector
@@ -35,9 +35,9 @@ def main() -> None:
         st.error(f"No se pudo cargar config.yaml: {exc}")
         return
 
-    output_dir = ROOT / config["paths"]["output_dir"]
-    example_dir = ROOT / config["paths"]["example_dir"]
-    real_dir = ROOT / config["paths"]["input_dir"]
+    output_dir = resolve_app_path(config["paths"]["output_dir"], ROOT)
+    example_dir = resolve_app_path(config["paths"]["example_dir"], ROOT)
+    real_dir = resolve_app_path(config["paths"]["input_dir"], ROOT)
 
     st.sidebar.markdown("### Navegación")
     st.sidebar.radio("Sección", NAV_SECTIONS, key="nav_section")
