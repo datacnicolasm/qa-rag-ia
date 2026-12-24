@@ -17,6 +17,7 @@ from src.storage_diagnostics import (
     format_path_status,
     inspect_path_chain,
     log_storage_diagnostics,
+    path_detail,
 )
 from src.ui.components import list_runs
 
@@ -59,7 +60,8 @@ def _render_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:
     with st.expander("Diagnóstico de rutas", expanded=True):
         st.caption(
             "Databricks Apps no monta `/Volumes` en el contenedor. Si el Volume está "
-            "agregado como recurso, la app lo lee y escribe con la Files API."
+            "agregado como recurso, la app lo lee y escribe con la Files API. "
+            "`INPUT_DIR` y `OUTPUT_DIR` se calculan desde `VOLUME_PATH` cuando no vienen definidas."
         )
         st.write("Variables de entorno")
         st.dataframe(pd.DataFrame([environment_snapshot()]), width="stretch", hide_index=True)
@@ -70,12 +72,12 @@ def _render_storage_diagnostics(input_dir: Path, output_dir: Path) -> None:
                     {
                         "uso": label,
                         "ruta": info["path"],
-                        "existe": info["exists"],
-                        "carpeta": info["is_dir"],
-                        "lectura": info["readable"],
-                        "escritura": info["writable"],
-                        "listado": info["listable"],
-                        "detalle": info.get("error") or ", ".join(info.get("entries") or []),
+                        "existe": "Sí" if info["exists"] else "No",
+                        "carpeta": "Sí" if info["is_dir"] else "No",
+                        "lectura": "Sí" if info["readable"] else "No",
+                        "escritura": "Sí" if info["writable"] else "No",
+                        "listado": "Sí" if info["listable"] else "No",
+                        "detalle": path_detail(info),
                     }
                 )
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)

@@ -170,21 +170,49 @@ def inspect_path_chain(path: Path, client: UcFilesClient | None = None) -> list[
     return [inspect_path(item, client) for item in reversed(chain)]
 
 
+def _effective_dir(env_name: str, volume_path: str, subdir: str) -> str:
+    """Devuelve la ruta efectiva: variable explícita o subcarpeta de VOLUME_PATH."""
+    explicit = (os.getenv(env_name) or "").strip()
+    if explicit:
+        return explicit
+    if volume_path:
+        return f"{volume_path.rstrip('/')}/{subdir}"
+    return "(no definida)"
+
+
 def environment_snapshot() -> dict[str, str]:
     """Resume las variables de entorno relevantes, sin secretos."""
-    volume_path = os.getenv("VOLUME_PATH") or ""
+    volume_path = (os.getenv("VOLUME_PATH") or "").rstrip("/")
     files_api = needs_files_api(volume_path) if volume_path else False
+    app_env = (os.getenv("APP_ENV") or "").strip()
+    if not app_env and (os.getenv("DATABRICKS_HOST") or volume_path.startswith("/Volumes/")):
+        app_env = "databricks (detectado)"
     return {
-        "APP_ENV": os.getenv("APP_ENV") or "(no definida)",
+        "APP_ENV": app_env or "(no definida)",
         "VOLUME_PATH": volume_path or "(no definida)",
-        "INPUT_DIR": os.getenv("INPUT_DIR") or "(no definida)",
-        "OUTPUT_DIR": os.getenv("OUTPUT_DIR") or "(no definida)",
+        "INPUT_DIR": _effective_dir("INPUT_DIR", volume_path, "archivos"),
+        "OUTPUT_DIR": _effective_dir("OUTPUT_DIR", volume_path, "evidencias"),
         "DATABRICKS_HOST_definido": "si" if os.getenv("DATABRICKS_HOST") else "no",
         "DATABRICKS_RUNTIME_VERSION": os.getenv("DATABRICKS_RUNTIME_VERSION") or "(no definida)",
         "volumes_montado": "si" if volumes_mount_available() else "no",
         "acceso_volume": "files_api" if files_api else "filesystem",
         "cwd": str(Path.cwd()),
     }
+
+
+def path_detail(info: dict[str, Any]) -> str:
+    """Arma el detalle visible de una carpeta: error, contenido o vacía."""
+    if info.get("error"):
+        return f"{info.get('error_type')}: {info['error']}"
+    entries = info.get("entries") or []
+    if entries:
+        return ", ".join(entries)
+    if info.get("exists") and info.get("listable"):
+        count = info.get("entry_count")
+        if count == 0:
+            return "vacía (0 archivos)"
+        return "sin detalle"
+    return ""
 
 
 def format_path_status(info: dict[str, Any]) -> str:

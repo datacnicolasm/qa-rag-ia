@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
@@ -13,8 +14,10 @@ sys.path.insert(0, str(ROOT))
 from src.storage_diagnostics import (
     check_input_access,
     check_output_access,
+    environment_snapshot,
     inspect_path,
     inspect_path_chain,
+    path_detail,
 )
 
 
@@ -60,6 +63,35 @@ class StorageDiagnosticsTests(unittest.TestCase):
             ok, message = check_output_access(output)
             self.assertTrue(ok)
             self.assertIn("aún no existe", message)
+
+    def test_empty_folder_detail_says_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "archivos"
+            folder.mkdir()
+            detail = path_detail(inspect_path(folder))
+            self.assertEqual(detail, "vacía (0 archivos)")
+
+    def test_snapshot_derives_input_output_from_volume_path(self) -> None:
+        original = {
+            key: os.environ.get(key)
+            for key in ("VOLUME_PATH", "INPUT_DIR", "OUTPUT_DIR", "APP_ENV", "DATABRICKS_HOST")
+        }
+        try:
+            os.environ["VOLUME_PATH"] = "/Volumes/catalogo/esquema/volumen"
+            os.environ.pop("INPUT_DIR", None)
+            os.environ.pop("OUTPUT_DIR", None)
+            os.environ.pop("APP_ENV", None)
+            os.environ["DATABRICKS_HOST"] = "https://example.databricks.com"
+            snapshot = environment_snapshot()
+            self.assertEqual(snapshot["INPUT_DIR"], "/Volumes/catalogo/esquema/volumen/archivos")
+            self.assertEqual(snapshot["OUTPUT_DIR"], "/Volumes/catalogo/esquema/volumen/evidencias")
+            self.assertEqual(snapshot["APP_ENV"], "databricks (detectado)")
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":
